@@ -8,8 +8,11 @@ import {
   searchCatalogue,
   SEARCH_FIELDS,
   TITLE_FIELDS,
+  VERIFIED_TITLE_TRANSLATIONS,
 } from "../utils/catalogueSearch";
 import {
+  COHERE_METHOD,
+  recordMachineTranslated,
   recordWithDoi,
   recordWithoutIdentifier,
   searchResponse,
@@ -29,7 +32,7 @@ describe("buildSearchParams", () => {
     expect(params.get("rows")).toBe("10");
     expect(params.get("fl")).toBe(SEARCH_FIELDS);
     expect(SEARCH_FIELDS).toBe(
-      "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full"
+      "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method"
     );
   });
 });
@@ -143,20 +146,122 @@ describe("searchCatalogue", () => {
 });
 
 describe("resultToRelatedWork", () => {
-  it("uses the DOI and copies both title languages", () => {
+  it("uses the DOI, sets the DOI type and copies both title languages", () => {
     expect(resultToRelatedWork(recordWithDoi)).toEqual({
       title: {
         en: "Endeavour South Current Meter Deployed 2019-05-12",
         fr: "Endeavour South Courantometre déployé 2019-05-12",
+        translations: VERIFIED_TITLE_TRANSLATIONS,
       },
       code: "https://doi.org/10.34943/a6b1963d-034d-4ea3-9615-8063920b743c",
+      authority: "DOI",
     });
   });
 
-  it("falls back to the national catalogue page when there is no citation identifier", () => {
-    expect(resultToRelatedWork(recordWithoutIdentifier).code).toBe(
+  it("marks titles verified when the catalogue records no translation method", () => {
+    // Without a translations entry, BilingualTextInput adds "translated using the Amazon
+    // translate service", which would also be written into the ISO XML
+    const { title } = resultToRelatedWork(recordWithDoi);
+    expect(title.translations).toEqual({
+      en: { verified: true },
+      fr: { verified: true },
+    });
+    expect(JSON.stringify(title.translations)).not.toContain("Amazon");
+  });
+
+  it("carries over the catalogue's machine-translation method as unverified", () => {
+    const { title } = resultToRelatedWork(recordMachineTranslated);
+    expect(title.translations).toEqual({
+      en: { verified: false, message: COHERE_METHOD },
+      fr: { verified: false, message: COHERE_METHOD },
+    });
+  });
+
+  it("handles a method for one language only", () => {
+    const record = {
+      ...recordWithDoi,
+      title_translation_method: { en: "", fr: "Machine-translated" },
+    };
+    expect(resultToRelatedWork(record).title.translations).toEqual({
+      en: { verified: true },
+      fr: { verified: false, message: "Machine-translated" },
+    });
+  });
+
+  it("treats a missing or unreadable translation method as verified", () => {
+    const missing = { ...recordWithDoi };
+    delete missing.title_translation_method;
+    const unreadable = { ...recordWithDoi, title_translation_method: "{not json" };
+    [missing, unreadable].forEach((record) => {
+      expect(resultToRelatedWork(record).title.translations).toEqual(
+        VERIFIED_TITLE_TRANSLATIONS
+      );
+    });
+  });
+
+  it("gives each pick its own translations object", () => {
+    const first = resultToRelatedWork(recordWithDoi).title.translations;
+    const second = resultToRelatedWork(recordWithDoi).title.translations;
+    expect(first).not.toBe(second);
+    expect(first.en).not.toBe(VERIFIED_TITLE_TRANSLATIONS.en);
+  });
+
+  it("falls back to the national catalogue page, type left for the user, when there is no citation identifier", () => {
+    const { code, authority } = resultToRelatedWork(recordWithoutIdentifier);
+    expect(code).toBe(
       "https://catalogue.cioos.ca/dataset/ca-cioos_e3f2aa8d-f79e-469b-a1d9-de8dd969d4e7"
     );
+    expect(authority).toBe("");
+  });
+
+  it("treats a completely empty citation identifier like none (catalogue page, blank type)", () => {
+    // 2 SLGO records have an entry whose authority, code, code-space and version are all ""
+    const record = {
+      ...recordWithoutIdentifier,
+      "unique-resource-identifier-full": [
+        { authority: "", code: "", "code-space": "", version: "" },
+      ],
+    };
+    const { code, authority } = resultToRelatedWork(record);
+    expect(code).toBe(
+      "https://catalogue.cioos.ca/dataset/ca-cioos_e3f2aa8d-f79e-469b-a1d9-de8dd969d4e7"
+    );
+    expect(authority).toBe("");
+  });
+
+  describe("identifier type is set only when the catalogue declares it", () => {
+    const withIdentifier = (entry) => ({
+      ...recordWithDoi,
+      "unique-resource-identifier-full": [entry],
+    });
+
+    it("authority DataCite -> DOI", () => {
+      const record = withIdentifier({
+        authority: "DataCite",
+        code: "https://doi.org/10.34943/x",
+      });
+      expect(resultToRelatedWork(record).authority).toBe("DOI");
+    });
+
+    it("code-space doi.org (no authority) -> DOI", () => {
+      const record = withIdentifier({
+        "code-space": "https://doi.org",
+        code: "https://doi.org/10.34943/x",
+      });
+      expect(resultToRelatedWork(record).authority).toBe("DOI");
+    });
+
+    it("authority and code-space empty -> left blank for the user, even if the code looks like a DOI", () => {
+      // e.g. DataStream records: only the code is harvested
+      const record = withIdentifier({
+        authority: "",
+        "code-space": "",
+        code: "https://doi.org/10.25976/abc",
+      });
+      const { code, authority } = resultToRelatedWork(record);
+      expect(code).toBe("https://doi.org/10.25976/abc");
+      expect(authority).toBe("");
+    });
   });
 
   it("turns a bare DOI code into a doi.org URL", () => {
@@ -177,10 +282,9 @@ describe("resultToRelatedWork", () => {
         { code: "https://doi.org/10.1234/z" },
       ]),
     };
-    expect(resultToRelatedWork(record)).toEqual({
-      title: { en: "English", fr: "Français" },
-      code: "https://doi.org/10.1234/z",
-    });
+    const { title, code } = resultToRelatedWork(record);
+    expect([title.en, title.fr]).toEqual(["English", "Français"]);
+    expect(code).toBe("https://doi.org/10.1234/z");
   });
 
   it("ignores non-DOI citation identifiers", () => {

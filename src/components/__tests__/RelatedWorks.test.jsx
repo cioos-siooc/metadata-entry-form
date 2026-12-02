@@ -4,6 +4,7 @@ import { configure, mount } from "enzyme";
 import Adapter from "enzyme-adapter-react-16";
 import { Button, IconButton, TextField } from "@material-ui/core";
 import Autocomplete from "@material-ui/lab/Autocomplete";
+import { Search as SearchIcon } from "@material-ui/icons";
 
 import RelatedWorks from "../FormComponents/RelatedWorks";
 import RelatedWorkForm from "../FormComponents/RelatedWorkForm";
@@ -12,6 +13,7 @@ import BilingualTextInput from "../FormComponents/BilingualTextInput";
 import SelectInput from "../FormComponents/SelectInput";
 import { searchCatalogue } from "../../utils/catalogueSearch";
 import {
+  recordMachineTranslated,
   recordWithDoi,
   recordWithoutIdentifier,
 } from "../../__testData__/catalogueSearchResponse";
@@ -162,6 +164,50 @@ describe("<RelatedWorks />", () => {
     expect(enterManuallyButton(wrapper).exists()).toBe(false);
   });
 
+  it("a pick sets the identifier type declared by the catalogue", () => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+
+    pick(wrapper, recordWithDoi);
+
+    expect(wrapper.find(RelatedWorkForm).props().resource.authority).toBe("DOI");
+  });
+
+  it("a picked catalogue title is not flagged as machine-translated", () => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+
+    pick(wrapper, recordWithDoi);
+
+    const { title } = wrapper.find(RelatedWorkForm).props().resource;
+    expect(title.translations.fr).toEqual({ verified: true });
+    expect(JSON.stringify(title.translations)).not.toContain("Amazon");
+  });
+
+  it("a machine-translated catalogue title arrives unverified, with its method", () => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+
+    pick(wrapper, recordMachineTranslated);
+
+    const { title } = wrapper.find(RelatedWorkForm).props().resource;
+    expect(title.translations.fr.verified).toBe(false);
+    expect(title.translations.fr.message).toContain("Cohere");
+  });
+
+  it("a new pick clears an identifier type the old identifier had", () => {
+    // Existing item typed URL; the new record's identifier declares nothing
+    const wrapper = mount(<StatefulRelatedWorks initial={[resource()]} />);
+    const undeclared = {
+      ...recordWithDoi,
+      "unique-resource-identifier-full": [{ code: "https://doi.org/10.25976/abc" }],
+    };
+
+    pick(wrapper, undeclared);
+
+    expect(wrapper.find(RelatedWorkForm).props().resource.authority).toBe("");
+  });
+
   it("shows the search above the form for existing resources, without 'Enter manually'", () => {
     const wrapper = mount(<StatefulRelatedWorks initial={[resource()]} />);
     expect(wrapper.find(RelatedWorkSearch).exists()).toBe(true);
@@ -181,7 +227,7 @@ describe("<RelatedWorks />", () => {
     expect(replaced.code).toBe(
       "https://catalogue.cioos.ca/dataset/ca-cioos_e3f2aa8d-f79e-469b-a1d9-de8dd969d4e7"
     );
-    // The old type ("URL") described the old identifier
+    // No DOI: the catalogue page is used and the user chooses the type
     expect(replaced.authority).toBe("");
     expect(replaced.association_type).toBe("Cites");
   });
@@ -210,6 +256,20 @@ describe("<RelatedWorkSearch />", () => {
       wrapper.find(Autocomplete).props().onInputChange({}, text, "input");
     });
   };
+
+  it("shows the heading, a search icon and an example as the field's hint", () => {
+    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+
+    const panel = wrapper.find('[data-testid="catalogue-search"]').hostNodes();
+    expect(panel.text()).toContain("Search the CIOOS catalogue");
+    expect(panel.text()).not.toContain("for the related resource");
+    expect(panel.text()).not.toContain("Type to search");
+    expect(wrapper.find(SearchIcon)).toHaveLength(1);
+    const input = wrapper.find("input").first();
+    expect(input.props().placeholder).toBe("e.g. Bedford Basin");
+    // The field has no visible label, so it is named for screen readers
+    expect(input.props()["aria-label"]).toBe("Search the CIOOS catalogue");
+  });
 
   it("searches the catalogue only after typing pauses for 500 ms", async () => {
     const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} onManual={jest.fn()} />);

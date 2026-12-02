@@ -3,13 +3,14 @@ import {
   Button,
   Grid,
   IconButton,
+  InputAdornment,
   Paper,
   TextField,
   Tooltip,
   Typography,
 } from "@material-ui/core";
 import { useTheme } from "@material-ui/core/styles";
-import { Clear } from "@material-ui/icons";
+import { Clear, Search } from "@material-ui/icons";
 import Autocomplete from "@material-ui/lab/Autocomplete";
 import { useParams } from "react-router-dom";
 import { useDebounce } from "use-debounce";
@@ -32,7 +33,7 @@ const SelectedRecordCard = ({ title, identifier, onClear }) => {
       data-testid="selected-record"
       style={{
         display: "flex",
-        alignItems: "flex-start",
+        alignItems: "center",
         padding: "8px 8px 8px 12px",
         borderColor: theme.palette.primary.main,
       }}
@@ -121,15 +122,17 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
   }
 
   return (
-    <Paper variant="outlined" style={{ padding: 10 }}>
+    <Paper
+      variant="outlined"
+      style={{ padding: 10 }}
+      data-testid="catalogue-search"
+    >
       <Grid container direction="column" spacing={2}>
         <Grid item xs>
           <QuestionText>
             <I18n>
-              <En>Search the CIOOS catalogue for the related resource</En>
-              <Fr>
-                Recherchez la ressource connexe dans le catalogue du SIOOC
-              </Fr>
+              <En>Search the CIOOS catalogue</En>
+              <Fr>Rechercher dans le catalogue du SIOOC</Fr>
             </I18n>
           </QuestionText>
         </Grid>
@@ -152,7 +155,7 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
                 typeof option === "string" ? option : getTitle(option, language)
               }
               inputValue={inputValue}
-              // The box only searches; a pick is shown as the chip above
+              // The box only searches; a pick is shown as the selected card
               value={null}
               onInputChange={(e, value, reason) => {
                 // "reset" fires as the box empties itself after a pick
@@ -168,13 +171,33 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
                   {...params}
                   // eslint-disable-next-line jsx-a11y/no-autofocus
                   autoFocus={focusSearch}
-                  label={
-                    <I18n
-                      en="Type to search the CIOOS catalogue"
-                      fr="Tapez pour rechercher dans le catalogue du SIOOC"
-                    />
+                  placeholder={
+                    language === "fr"
+                      ? "p. ex. bassin de Bedford"
+                      : "e.g. Bedford Basin"
                   }
                   variant="outlined"
+                  InputProps={{
+                    ...params.InputProps,
+                    // Forwarded to the <input>; it has no visible label, so it is
+                    // named for screen readers (keeps Autocomplete's own input props)
+                    inputProps: {
+                      ...params.inputProps,
+                      "aria-label":
+                        language === "fr"
+                          ? "Rechercher dans le catalogue du SIOOC"
+                          : "Search the CIOOS catalogue",
+                    },
+                    // Search icon so the field reads as a search box
+                    startAdornment: (
+                      <>
+                        <InputAdornment position="start">
+                          <Search color="action" />
+                        </InputAdornment>
+                        {params.InputProps.startAdornment}
+                      </>
+                    ),
+                  }}
                 />
               )}
             />

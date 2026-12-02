@@ -1,6 +1,6 @@
 // Recorded from https://catalogue.cioos.ca/api/3/action/package_search on 2026-11-30
 // with fl=name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full
-// (trimmed to two results).
+// (trimmed to two results); title_translation_method added 2026-12-02 with the real values.
 
 // A record with a DOI in its citation identifier
 export const recordWithDoi = {
@@ -20,6 +20,8 @@ export const recordWithDoi = {
     },
   ],
   title: "Endeavour South Courantometre déployé 2019-05-12",
+  // Neither title language was machine-translated
+  title_translation_method: '{"en": "", "fr": ""}',
 };
 
 // A record without any citation identifier
@@ -33,6 +35,19 @@ export const recordWithoutIdentifier = {
   "resource-type": "dataset",
   title:
     "Ocean Tracking Network - Enregistrements de température des récepteurs acoustiques",
+  title_translation_method: '{"en": "", "fr": ""}',
+};
+
+// A DataStream record whose titles were machine-translated (real value for "BAWG")
+export const COHERE_METHOD =
+  "Traduit de l'anglais par le modèle [Cohere](https://cohere.com) command-a-03-2025, avec les instructions et le glossaire de traduction de [cioos-commons](https://github.com/cioos-siooc/cioos-commons)";
+export const recordMachineTranslated = {
+  name: "10-25976-58k1-hy96",
+  organization: "datastream",
+  title_translated: { en: "BAWG", fr: "BAWG" },
+  "resource-type": "dataset",
+  "unique-resource-identifier-full": [{ code: "https://doi.org/10.25976/58k1-hy96" }],
+  title_translation_method: JSON.stringify({ en: COHERE_METHOD, fr: COHERE_METHOD }),
 };
 
 export const searchResponse = {

@@ -12,7 +12,7 @@ export const SEARCH_ROWS = 10;
 
 // The "extras_" prefix is required: without it CKAN silently drops these fields.
 export const SEARCH_FIELDS =
-  "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full";
+  "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method";
 
 const DOI_PATTERN = /10\.\d{4,9}\/\S+/;
 
@@ -111,20 +111,62 @@ function toDoiUrl(code) {
   return `https://doi.org/${code.match(DOI_PATTERN)[0]}`;
 }
 
-// DOI first; otherwise the record's page in the national catalogue.
-export function getIdentifier(result) {
-  const doiEntry = getCitationIdentifiers(result).find(
+function findDoiEntry(result) {
+  return getCitationIdentifiers(result).find(
     ({ code }) => code && DOI_PATTERN.test(code)
   );
+}
+
+// DOI first; otherwise the record's page in the national catalogue.
+export function getIdentifier(result) {
+  const doiEntry = findDoiEntry(result);
   if (doiEntry) return toDoiUrl(doiEntry.code.trim());
   return `${CATALOGUE_URL}/dataset/${result.name}`;
 }
 
+// Identifier type, set only when the citation identifier declares a DOI (authority
+// "DataCite" or a doi.org code-space). Otherwise left blank for the user to choose:
+// - the code looks like a DOI but nothing is declared (e.g. DataStream harvests only the code)
+// - no usable citation identifier, so the identifier is the catalogue page
+export function getIdentifierType(result) {
+  const doiEntry = findDoiEntry(result);
+  if (!doiEntry) return "";
+  const authority = (doiEntry.authority || "").trim().toLowerCase();
+  const codeSpace = (doiEntry["code-space"] || "").toLowerCase();
+  if (authority === "datacite" || codeSpace.includes("doi.org")) return "DOI";
+  return "";
+}
+
+// Translation status of a title language when the catalogue records no machine
+// translation for it: written or reviewed by a person.
+export const VERIFIED_TITLE_TRANSLATIONS = {
+  en: { verified: true },
+  fr: { verified: true },
+};
+
+// Carries over the picked record's "I have verified this translation" status for its title.
+// A ticked box has no message, so the method is empty. Other sources (e.g.
+// DataStream/Cohere, Hakai/Amazon) fill the same field from their own translation step.
+// title_translation_method is {"en": method, "fr": method}: a non-empty method ->
+// { verified: false, message: method }; empty, missing or unreadable -> { verified: true }
+export function getTitleTranslations(result) {
+  const methods = parseMaybeJson(result.title_translation_method, {}) || {};
+  const status = (lang) => {
+    const method = typeof methods[lang] === "string" ? methods[lang].trim() : "";
+    return method
+      ? { verified: false, message: method }
+      : { ...VERIFIED_TITLE_TRANSLATIONS[lang] };
+  };
+  return { en: status("en"), fr: status("fr") };
+}
+
 // Fields of a related work filled from a catalogue search result.
-// Identifier type is set in a later step; the user picks the relation type.
+// The user picks the relation type.
 export function resultToRelatedWork(result) {
   return {
-    title: getTitles(result),
+    // New objects per pick, so related works never share the same object
+    title: { ...getTitles(result), translations: getTitleTranslations(result) },
     code: getIdentifier(result),
+    authority: getIdentifierType(result),
   };
 }
