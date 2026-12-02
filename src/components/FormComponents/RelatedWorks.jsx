@@ -28,6 +28,7 @@ import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
 
 import RelatedWorkForm from "./RelatedWorkForm";
+import RelatedWorkSearch from "./RelatedWorkSearch";
 import { deepCopy, deepEquals } from "../../utils/misc";
 
 const RelatedWorks = ({ updateResources, resources, disabled }) => {
@@ -41,6 +42,10 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   };
   const { language } = useParams();
   const [activeResource, setActiveResource] = useState(0);
+  // Index of a just-added resource whose form is still hidden: only the search shows
+  // until the user picks a result or clicks "Enter manually" (UI state only, never saved).
+  // Any other list action clears it, so existing resources always show the form.
+  const [hiddenFormIndex, setHiddenFormIndex] = useState(null);
   const [currentResources, setCurrentResources] = useState(resources);
   const resourceStep = resources.length > 0 && resources[activeResource];
 
@@ -51,6 +56,7 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   //  removedIndex is dragStart
   //  addedIndex is dragEnd
   const onDrop = ({ removedIndex, addedIndex }) => {
+    setHiddenFormIndex(null);
     if (removedIndex === activeResource) setActiveResource(addedIndex);
     else if (addedIndex <= activeResource && removedIndex > activeResource)
       setActiveResource(activeResource + 1);
@@ -66,10 +72,17 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   function addResource() {
     updateResources(resources.concat(deepCopy(emptyResource)));
     setActiveResource(resources.length);
+    setHiddenFormIndex(resources.length);
+  }
+
+  function selectResource(i) {
+    setActiveResource(i);
+    setHiddenFormIndex(null);
   }
 
   // removes the resource section from the list at index i
   function removeResource(i) {
+    setHiddenFormIndex(null);
     updateResources(resources.filter((e, index) => index !== i));
     if (resources.length) setActiveResource(resources.length - 2);
   }
@@ -91,6 +104,14 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
     updateResources(newValue);
   }
 
+  // A pick replaces the catalogue-provided fields of the active resource. The old
+  // identifier type no longer matches the new identifier, so it is cleared; the
+  // relation type is the user's choice and is kept.
+  function applySearchResult(fields) {
+    updateActiveResource({ ...resourceStep, authority: "", ...fields });
+    setHiddenFormIndex(null);
+  }
+
   return (
     <Paper variant="outlined" style={{ padding: 10 }}>
       <Grid container direction="row" spacing={1}>
@@ -109,7 +130,7 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
                       return (
                         <SortableItem key={resourceId} id={resourceId}>
                           <ListItem
-                            onClick={() => setActiveResource(idx)}
+                            onClick={() => selectResource(idx)}
                             sx={{ cursor: "pointer" }}
                           >
                             <ListItemText
@@ -206,11 +227,30 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
         </Grid>
         <Grid size="grow">
           {resourceStep && (
-            <RelatedWorkForm
-              resource={resourceStep}
-              onChange={(updated) => updateActiveResource(updated)}
-              disabled={disabled}
-            />
+            <Grid container direction="column" spacing={2}>
+              <Grid>
+                <RelatedWorkSearch
+                  // A fresh, empty search box for each resource
+                  key={activeResource}
+                  onSelect={(fields) => applySearchResult(fields)}
+                  onManual={
+                    hiddenFormIndex === activeResource
+                      ? () => setHiddenFormIndex(null)
+                      : undefined
+                  }
+                  disabled={disabled}
+                />
+              </Grid>
+              {hiddenFormIndex !== activeResource && (
+                <Grid>
+                  <RelatedWorkForm
+                    resource={resourceStep}
+                    onChange={(updated) => updateActiveResource(updated)}
+                    disabled={disabled}
+                  />
+                </Grid>
+              )}
+            </Grid>
           )}
         </Grid>
       </Grid>

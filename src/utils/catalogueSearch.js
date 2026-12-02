@@ -1,0 +1,130 @@
+// Search the national CIOOS catalogue (CKAN) for records to use as related works.
+// CKAN's package_search API allows cross-origin requests, so this runs in the browser.
+
+// National CIOOS catalogue (CKAN)
+export const CATALOGUE_URL = "https://catalogue.cioos.ca";
+const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
+
+// A prefix wildcard on a shorter word matches far too much ("O*" matches every record).
+const MIN_PREFIX_LENGTH = 3;
+
+export const SEARCH_ROWS = 10;
+
+// The "extras_" prefix is required: without it CKAN silently drops these fields.
+export const SEARCH_FIELDS =
+  "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full";
+
+const DOI_PATTERN = /10\.\d{4,9}\/\S+/;
+
+// The user's text never contains Solr syntax: special characters (including ":", which
+// would turn a word into a field name) are replaced with spaces.
+export function sanitizeQuery(text) {
+  return (text || "")
+    .replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Only record titles are searched, in English and French. The fields are named in the
+// query itself because the CIOOS theme (ckanext-cioos_theme before_dataset_search)
+// overwrites any qf parameter with its own field list (title, tags, description...).
+// title_fr uses French analysis (accents, elisions).
+export const TITLE_FIELDS = ["title_en", "title_fr"];
+
+// The catalogue stores words lower-cased and without accents, but Solr doesn't apply
+// that to a word ending in *, so the prefix has to be prepared here ("Québe" -> "quebe").
+function toIndexPrefix(word) {
+  return word
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+// Every word must appear in the title (+). The last word may still be half-typed, so it
+// is sent as "exact word OR prefix": the exact word keeps results ranked (a prefix match
+// alone isn't scored, so results would tie) and the prefix matches while typing.
+// Uppercase AND/OR/NOT would be read as operators, so they are lower-cased.
+// Example: "Endeavour Sout" ->
+//   title_en:(+Endeavour +(Sout OR sout*)) OR title_fr:(+Endeavour +(Sout OR sout*))
+export function buildSearchQuery(text) {
+  const words = sanitizeQuery(text)
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => (/^(AND|OR|NOT)$/.test(word) ? word.toLowerCase() : word));
+  if (words.length === 0) return "";
+  const last = words[words.length - 1];
+  if (last.length >= MIN_PREFIX_LENGTH) {
+    words[words.length - 1] = `(${last} OR ${toIndexPrefix(last)}*)`;
+  }
+  const required = words.map((word) => `+${word}`).join(" ");
+  return TITLE_FIELDS.map((field) => `${field}:(${required})`).join(" OR ");
+}
+
+export function buildSearchParams(text) {
+  return new URLSearchParams({
+    q: buildSearchQuery(text),
+    rows: String(SEARCH_ROWS),
+    fl: SEARCH_FIELDS,
+  });
+}
+
+export async function searchCatalogue(text, { signal, fetchFn = fetch } = {}) {
+  const response = await fetchFn(`${SEARCH_ENDPOINT}?${buildSearchParams(text)}`, {
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Catalogue search failed: HTTP ${response.status}`);
+  }
+  const { result } = await response.json();
+  return { count: result.count, results: result.results };
+}
+
+// Some fields come back as JSON strings depending on how they were indexed.
+function parseMaybeJson(value, fallback) {
+  if (typeof value !== "string") return value ?? fallback;
+  try {
+    return JSON.parse(value);
+  } catch (e) {
+    return fallback;
+  }
+}
+
+export function getTitles(result) {
+  const titles = parseMaybeJson(result.title_translated, {}) || {};
+  return { en: titles.en || "", fr: titles.fr || "" };
+}
+
+// Title in the page language, falling back to the other language.
+export function getTitle(result, language) {
+  const titles = getTitles(result);
+  const other = language === "fr" ? "en" : "fr";
+  return titles[language] || titles[other] || result.name || "";
+}
+
+export function getCitationIdentifiers(result) {
+  const identifiers = parseMaybeJson(result["unique-resource-identifier-full"], []);
+  return Array.isArray(identifiers) ? identifiers : [];
+}
+
+function toDoiUrl(code) {
+  if (/^https?:\/\//i.test(code)) return code;
+  return `https://doi.org/${code.match(DOI_PATTERN)[0]}`;
+}
+
+// DOI first; otherwise the record's page in the national catalogue.
+export function getIdentifier(result) {
+  const doiEntry = getCitationIdentifiers(result).find(
+    ({ code }) => code && DOI_PATTERN.test(code)
+  );
+  if (doiEntry) return toDoiUrl(doiEntry.code.trim());
+  return `${CATALOGUE_URL}/dataset/${result.name}`;
+}
+
+// Fields of a related work filled from a catalogue search result.
+// Identifier type is set in a later step; the user picks the relation type.
+export function resultToRelatedWork(result) {
+  return {
+    title: getTitles(result),
+    code: getIdentifier(result),
+  };
+}
