@@ -10,7 +10,7 @@ import {
   signInWithOrcid,
 } from "../../auth";
 import { GoogleIcon, MicrosoftIcon, OrcidIcon } from "../Icons";
-import regions, { getNationalLogo } from "../../regions";
+import regions, { getNationalLogo, getRegionLogo } from "../../regions";
 import { HEADER_HEIGHT } from "../NavDrawer/styles";
 
 const enableMicrosoft = import.meta.env.VITE_AUTH_MICROSOFT !== "false";
@@ -19,6 +19,10 @@ const enableOrcid = import.meta.env.VITE_AUTH_ORCID !== "false";
 const Login = () => {
   const { region, language } = useParams();
   const regionEmail = regions[region]?.email;
+  const regionTitle = regions[region]?.title?.[language];
+  // The region or organization you are signing in to; the national logo
+  // stands in when a region has no artwork of its own.
+  const logo = getRegionLogo(region, language) || getNationalLogo(language);
   const [error, setError] = useState(null);
   const [loadingProvider, setLoadingProvider] = useState(null);
 
@@ -44,21 +48,21 @@ const Login = () => {
     {
       key: "google",
       icon: <GoogleIcon />,
-      label: <I18n en="Continue with Google" fr="Continuer avec Google" />,
+      label: <I18n en="Sign in with Google" fr="Se connecter avec Google" />,
       fn: signInWithGoogle,
     },
     enableMicrosoft && {
       key: "microsoft",
       icon: <MicrosoftIcon />,
       label: (
-        <I18n en="Continue with Microsoft" fr="Continuer avec Microsoft" />
+        <I18n en="Sign in with Microsoft" fr="Se connecter avec Microsoft" />
       ),
       fn: signInWithMicrosoft,
     },
     enableOrcid && {
       key: "orcid",
       icon: <OrcidIcon />,
-      label: <I18n en="Continue with ORCID" fr="Continuer avec ORCID" />,
+      label: <I18n en="Sign in with ORCID" fr="Se connecter avec ORCID" />,
       fn: signInWithOrcid,
     },
   ].filter(Boolean);
@@ -92,6 +96,23 @@ const Login = () => {
           p: { xs: 3, md: 4 },
         })}
       >
+        {/* Whose sign-in this is: the region's logo heads the card. */}
+        <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
+          <LogoPlate>
+            <Box
+              component="img"
+              src={logo}
+              alt={regionTitle || (language === "fr" ? "SIOOC" : "CIOOS")}
+              sx={{
+                height: 56,
+                width: "auto",
+                maxWidth: "100%",
+                objectFit: "contain",
+              }}
+            />
+          </LogoPlate>
+        </Box>
+
         <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
           <Typography variant="h4" component="h1">
             <I18n en="Sign in" fr="Connexion" />
@@ -181,26 +202,6 @@ const Login = () => {
             fr="En vous connectant, vous acceptez les conditions de votre association régionale du SIOOC."
           />
         </Typography>
-
-        <Box
-          sx={{
-            mt: 3,
-            pt: 3,
-            borderTop: 1,
-            borderColor: "divider",
-            display: "flex",
-            justifyContent: "center",
-          }}
-        >
-          <LogoPlate>
-            <Box
-              component="img"
-              src={getNationalLogo(language)}
-              alt={language === "fr" ? "SIOOC" : "CIOOS"}
-              sx={{ height: 40, width: "auto", maxWidth: "100%" }}
-            />
-          </LogoPlate>
-        </Box>
       </Box>
 
       <Snackbar
