@@ -1,8 +1,13 @@
 // Search the national CIOOS catalogue (CKAN) for records to use as related works.
 // CKAN's package_search API allows cross-origin requests, so this runs in the browser.
 
-// National CIOOS catalogue (CKAN)
-export const CATALOGUE_URL = "https://catalogue.cioos.ca";
+// National CIOOS catalogue (CKAN). Set REACT_APP_CATALOGUE_URL to use another catalogue
+// (e.g. a test one). Deployments don't set it, so the national catalogue is the default.
+// Like every REACT_APP_ variable, it is read when the app is built or the dev server starts.
+const DEFAULT_CATALOGUE_URL = "https://catalogue.cioos.ca";
+export const CATALOGUE_URL = (
+  process.env.REACT_APP_CATALOGUE_URL || DEFAULT_CATALOGUE_URL
+).replace(/\/+$/, "");
 const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
 
 // A prefix wildcard on a shorter word matches far too much ("O*" matches every record).
@@ -71,6 +76,16 @@ export function buildSearchParams(text) {
     rows: String(SEARCH_ROWS),
     fl: SEARCH_FIELDS,
   });
+}
+
+// The catalogue's own search page, in the page language, searching the user's text
+// (if any). For people who want to browse beyond the 10 results shown here.
+export function catalogueSearchPageUrl(text, language) {
+  const lang = language === "fr" ? "fr" : "en";
+  const query = (text || "").trim();
+  return `${CATALOGUE_URL}/${lang}/dataset${
+    query ? `?${new URLSearchParams({ q: query })}` : ""
+  }`;
 }
 
 export async function searchCatalogue(text, { signal, fetchFn = fetch } = {}) {

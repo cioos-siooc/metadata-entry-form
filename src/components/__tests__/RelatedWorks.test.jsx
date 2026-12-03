@@ -12,6 +12,7 @@ import RelatedWorkSearch from "../FormComponents/RelatedWorkSearch";
 import BilingualTextInput from "../FormComponents/BilingualTextInput";
 import SelectInput from "../FormComponents/SelectInput";
 import {
+  CATALOGUE_URL,
   fetchOrganizationLabels,
   searchCatalogue,
 } from "../../utils/catalogueSearch";
@@ -280,6 +281,32 @@ describe("<RelatedWorkSearch />", () => {
     expect(input.props()["aria-label"]).toBe("Search the CIOOS catalogue");
   });
 
+  const catalogueLink = (wrapper) =>
+    wrapper.find('a[data-testid="catalogue-link"]');
+
+  it("links to the national catalogue under the search, opening in a new tab", () => {
+    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+
+    const panel = wrapper.find('[data-testid="catalogue-search"]').hostNodes();
+    expect(panel.text()).toContain(
+      "Can't find it? Explore more datasets in the CIOOS national catalogue"
+    );
+    expect(catalogueLink(wrapper).props().href).toBe(`${CATALOGUE_URL}/en/dataset`);
+    expect(catalogueLink(wrapper).props().target).toBe("_blank");
+    expect(catalogueLink(wrapper).props().rel).toBe("noopener noreferrer");
+  });
+
+  it("the catalogue link searches the text typed so far", () => {
+    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+
+    typeText(wrapper, "Bedford Basin");
+    wrapper.update();
+
+    expect(catalogueLink(wrapper).props().href).toBe(
+      `${CATALOGUE_URL}/en/dataset?q=Bedford+Basin`
+    );
+  });
+
   it("searches the catalogue only after typing pauses for 500 ms", async () => {
     const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} onManual={jest.fn()} />);
 
@@ -354,6 +381,8 @@ describe("<RelatedWorkSearch />", () => {
     // No text box while a pick is shown, so it can't be typed over
     expect(wrapper.find(Autocomplete).exists()).toBe(false);
     expect(wrapper.find("input").exists()).toBe(false);
+    // Nothing left to search for, so the catalogue link is hidden too
+    expect(catalogueLink(wrapper).exists()).toBe(false);
   });
 
   it("does not search again after a pick", async () => {

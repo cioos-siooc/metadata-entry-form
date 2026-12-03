@@ -2,6 +2,7 @@ import {
   buildSearchParams,
   buildSearchQuery,
   CATALOGUE_URL,
+  catalogueSearchPageUrl,
   fetchOrganizationLabels,
   getOrganizationNames,
   getResponsibleOrganizations,
@@ -89,8 +90,46 @@ describe("buildSearchQuery", () => {
 });
 
 describe("CATALOGUE_URL", () => {
-  it("defaults to the national catalogue", () => {
-    expect(CATALOGUE_URL).toBe("https://catalogue.cioos.ca");
+  const original = process.env.REACT_APP_CATALOGUE_URL;
+  afterEach(() => {
+    if (original === undefined) delete process.env.REACT_APP_CATALOGUE_URL;
+    else process.env.REACT_APP_CATALOGUE_URL = original;
+  });
+
+  // The URL is read once when the module loads, so load a fresh copy per case
+  const loadUrl = () => {
+    let url;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line global-require
+      url = require("../utils/catalogueSearch").CATALOGUE_URL;
+    });
+    return url;
+  };
+
+  it("defaults to the national catalogue when REACT_APP_CATALOGUE_URL is not set", () => {
+    delete process.env.REACT_APP_CATALOGUE_URL;
+    expect(loadUrl()).toBe("https://catalogue.cioos.ca");
+  });
+
+  it("uses REACT_APP_CATALOGUE_URL when set, without a trailing slash", () => {
+    process.env.REACT_APP_CATALOGUE_URL = "https://catalogue.example.org/";
+    expect(loadUrl()).toBe("https://catalogue.example.org");
+  });
+});
+
+describe("catalogueSearchPageUrl", () => {
+  it("opens the catalogue's search in the page language with the typed text", () => {
+    expect(catalogueSearchPageUrl("Bedford Basin", "en")).toBe(
+      `${CATALOGUE_URL}/en/dataset?q=Bedford+Basin`
+    );
+    expect(catalogueSearchPageUrl("bassin de Bedford", "fr")).toBe(
+      `${CATALOGUE_URL}/fr/dataset?q=bassin+de+Bedford`
+    );
+  });
+
+  it("opens the plain dataset list when nothing is typed", () => {
+    expect(catalogueSearchPageUrl("  ", "en")).toBe(`${CATALOGUE_URL}/en/dataset`);
+    expect(catalogueSearchPageUrl(undefined, "fr")).toBe(`${CATALOGUE_URL}/fr/dataset`);
   });
 });
 

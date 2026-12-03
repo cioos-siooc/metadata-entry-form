@@ -10,13 +10,14 @@ import {
   Typography,
 } from "@material-ui/core";
 import { useTheme } from "@material-ui/core/styles";
-import { Clear, Search } from "@material-ui/icons";
+import { Clear, OpenInNew, Search } from "@material-ui/icons";
 import Autocomplete from "@material-ui/lab/Autocomplete";
 import { useParams } from "react-router-dom";
 import { useDebounce } from "use-debounce";
 import { En, Fr, I18n } from "../I18n";
 import { QuestionText } from "./QuestionStyles";
 import {
+  catalogueSearchPageUrl,
   fetchOrganizationLabels,
   getOrganizationNames,
   getTitle,
@@ -277,6 +278,39 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
             />
           )}
         </Grid>
+        {!selected && (
+          <Grid item xs>
+            {/* For browsing beyond the results above: opens the catalogue's own search,
+                with the text typed so far, in a new tab */}
+            <Typography variant="body2" color="textSecondary">
+              <I18n
+                en="Can't find it? Explore more datasets in the "
+                fr="Vous ne le trouvez pas? Explorez d'autres jeux de données dans le "
+              />
+              {/* A plain link, styled like the Start tab's links (browser default:
+                  blue, underlined) */}
+              <a
+                href={catalogueSearchPageUrl(inputValue, language)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="catalogue-link"
+              >
+                <I18n
+                  en="CIOOS national catalogue"
+                  fr="catalogue national du SIOOC"
+                />
+                <OpenInNew
+                  style={{ fontSize: "1em", marginLeft: 2, verticalAlign: "-0.125em" }}
+                  aria-label={
+                    language === "fr"
+                      ? "s'ouvre dans un nouvel onglet"
+                      : "opens in a new tab"
+                  }
+                />
+              </a>
+            </Typography>
+          </Grid>
+        )}
         {onManual && (
           <Grid item xs>
             <Button
