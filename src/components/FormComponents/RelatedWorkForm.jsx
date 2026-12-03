@@ -1,5 +1,6 @@
 import React from "react";
 import { Grid, Paper, TextField } from "@material-ui/core";
+import { makeStyles } from "@material-ui/core/styles";
 import validator from "validator";
 import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
@@ -10,13 +11,49 @@ import RequiredMark from "./RequiredMark";
 import SelectInput from "./SelectInput";
 import { QuestionText, SupplementalText } from "./QuestionStyles";
 import associationTypeToIso from "../../associationTypeMapping"
+import { isLockedField } from "../../utils/catalogueSearch";
 
 const validateURL = (url) => !url || validator.isURL(url);
 
+// Fields locked by a catalogue pick: read-only on a light grey background
+const useStyles = makeStyles((theme) => ({
+  locked: {
+    "& .MuiInputBase-root.Mui-disabled": {
+      // The light grey the CIOOS catalogue uses for its input add-ons
+      // (ckanext-cioos_theme public/home_v2.css, .home-filters-panel .input-group-text)
+      backgroundColor: "#f8f8f8",
+      borderRadius: "4px 4px 0 0",
+      paddingLeft: 8,
+    },
+    "& .MuiInputBase-input.Mui-disabled": {
+      color: theme.palette.text.primary,
+      // Safari greys disabled text with its own fill colour
+      WebkitTextFillColor: theme.palette.text.primary,
+    },
+    "& .MuiInputAdornment-root p": {
+      color: theme.palette.text.secondary,
+    },
+    "& .MuiFormLabel-root.Mui-disabled": {
+      color: theme.palette.text.secondary,
+    },
+    // Solid underline instead of the dotted "disabled" one
+    "& .MuiInput-underline.Mui-disabled:before": {
+      borderBottomStyle: "solid",
+    },
+  },
+}));
+
 // Editor for a single related work (title, identifier, identifier type, relation type).
 // onChange receives the whole updated resource.
+// Fields filled from a catalogue pick (resource.catalogue_locked) are read-only until
+// the pick is cleared with the X on the search card.
 const RelatedWorkForm = ({ resource, onChange, disabled }) => {
   const { language } = useParams();
+  const classes = useStyles();
+  const locked = (field) => disabled || isLockedField(resource, field);
+  // The grey "locked" look only for catalogue locks; a read-only form keeps the usual look
+  const lockedStyle = (field) =>
+    !disabled && isLockedField(resource, field) ? classes.locked : undefined;
 
   function handleResourceChange(key) {
     return (e) => {
@@ -68,14 +105,16 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
             </I18n>
             <RequiredMark passes={resource.title?.en || resource.title?.fr} />
           </QuestionText>{" "}
+          <div className={lockedStyle("title")}>
           <BilingualTextInput
             name="title"
             label={<I18n en="Title" fr="Titre" />}
             value={resource.title}
             onChange={handleResourceChange("title")}
-            disabled={disabled}
+            disabled={locked("title")}
             fullWidth
           />
+          </div>
         </Grid>
         <Grid item xs>
           <QuestionText>
@@ -102,13 +141,15 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
               </I18n>
             </SupplementalText>
           </QuestionText>
+          <div className={lockedStyle("code")}>
           <TextField
             label={<I18n en="Identifier" fr="identifiant" />}
             value={resource.code}
             onChange={handleIdentifierChange()}
             fullWidth
-            disabled={disabled}
+            disabled={locked("code")}
           />
+          </div>
         </Grid>
         <Grid item xs>
           <QuestionText>
@@ -119,15 +160,17 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
             <RequiredMark passes={resource.authority} />
           </QuestionText>
 
+          <div className={lockedStyle("authority")}>
           <SelectInput
             value={resource.authority}
             onChange={handleResourceChange("authority")}
             options={identifierType}
             optionLabels={identifierType}
-            disabled={disabled}
+            disabled={locked("authority")}
             label={< I18n en="Identifier Type" fr="Type d'identifiant" />}
             fullWidth={false}
           />
+          </div>
         </Grid>
         <Grid item xs>
           <QuestionText>
@@ -169,6 +212,7 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
               </I18n>
             </SupplementalText>
           </QuestionText>
+          <div className={lockedStyle("association_type")}>
           <SelectInput
             value={resource.association_type}
             onChange={handleAssociationTypeChange()}
@@ -179,10 +223,11 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
             optionTooltips={Object.values(associationTypeCode).map(
               ({ text }) => text[language]
             )}
-            disabled={disabled}
+            disabled={locked("association_type")}
             label={<I18n en="Relation Type" fr="Type de relation" />}
             fullWidth={false}
           />
+          </div>
         </Grid>
 
       </Grid>

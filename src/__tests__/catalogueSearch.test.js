@@ -9,7 +9,11 @@ import {
   organizationLabel,
   resetOrganizationLabels,
   getTitle,
+  isCataloguePick,
+  isInitiative,
+  isLockedField,
   resultToRelatedWork,
+  unlockRelatedWork,
   sanitizeQuery,
   searchCatalogue,
   SEARCH_FIELDS,
@@ -19,6 +23,7 @@ import {
 import {
   COHERE_METHOD,
   groupsFacetResponse,
+  recordInitiative,
   recordMachineTranslated,
   recordWithDoi,
   recordWithoutIdentifier,
@@ -200,6 +205,7 @@ describe("resultToRelatedWork", () => {
       },
       code: "https://doi.org/10.34943/a6b1963d-034d-4ea3-9615-8063920b743c",
       authority: "DOI",
+      catalogue_locked: ["title", "code", "authority"],
     });
   });
 
@@ -434,5 +440,76 @@ describe("fetchOrganizationLabels", () => {
     const fetchFn = okFetch();
     await fetchOrganizationLabels({ fetchFn });
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("locks on catalogue picks", () => {
+  it("locks title, identifier and the declared identifier type", () => {
+    const work = resultToRelatedWork(recordWithDoi);
+    expect(work.catalogue_locked).toEqual(["title", "code", "authority"]);
+    expect(isLockedField(work, "authority")).toBe(true);
+    expect(isLockedField(work, "association_type")).toBe(false);
+  });
+
+  it("leaves an undeclared identifier type editable", () => {
+    const work = resultToRelatedWork(recordWithoutIdentifier);
+    expect(work.catalogue_locked).toEqual(["title", "code"]);
+    expect(isLockedField(work, "title")).toBe(true);
+    expect(isLockedField(work, "authority")).toBe(false);
+  });
+
+  it("treats related works without catalogue_locked (manual or saved before) as unlocked", () => {
+    const manual = { title: { en: "a", fr: "b" }, code: "x", authority: "URL" };
+    expect(isCataloguePick(manual)).toBe(false);
+    expect(isLockedField(manual, "title")).toBe(false);
+    expect(isCataloguePick(undefined)).toBe(false);
+  });
+
+  it("unlocking removes the locks and collection membership but keeps the values", () => {
+    const work = resultToRelatedWork(recordInitiative);
+    const unlocked = unlockRelatedWork(work);
+    expect(unlocked).not.toHaveProperty("catalogue_locked");
+    // Removed, not emptied: the ISO template checks whether the key exists
+    expect(unlocked).not.toHaveProperty("initiative_type");
+    expect(unlocked.title).toEqual(work.title);
+    expect(unlocked.code).toBe(work.code);
+    expect(unlocked.association_type).toBe("IsPartOf");
+    expect(work).toHaveProperty("catalogue_locked"); // the original is untouched
+  });
+});
+
+describe("collections (resource type initiative)", () => {
+  it("recognizes an initiative, in any form the catalogue sends", () => {
+    expect(isInitiative(recordInitiative)).toBe(true);
+    expect(isInitiative({ "resource-type": "Initiative " })).toBe(true);
+    expect(isInitiative({ "resource-type": ["initiative"] })).toBe(true);
+    expect(isInitiative({ "resource-type": '["initiative"]' })).toBe(true);
+    expect(isInitiative(recordWithDoi)).toBe(false);
+    expect(isInitiative({ "resource-type": "collection" })).toBe(false);
+    expect(isInitiative({})).toBe(false);
+  });
+
+  it("sets initiative type 'collection' and an 'is part of' relation, and locks the relation", () => {
+    const work = resultToRelatedWork(recordInitiative);
+    expect(work.initiative_type).toBe("collection");
+    expect(work.association_type).toBe("IsPartOf");
+    expect(work.association_type_iso).toBe("largerWorkCitation");
+    expect(work.catalogue_locked).toEqual(["title", "code", "association_type"]);
+  });
+
+  it("fills both title languages from the one the collection has", () => {
+    const { title } = resultToRelatedWork(recordInitiative);
+    expect(title.en).toBe("Bedford Basin Monitoring Program");
+    expect(title.fr).toBe("Bedford Basin Monitoring Program");
+  });
+
+  it("does not set an initiative type or relation for other resource types", () => {
+    [recordWithDoi, { ...recordWithDoi, "resource-type": "collection" }].forEach(
+      (record) => {
+        const work = resultToRelatedWork(record);
+        expect(work).not.toHaveProperty("initiative_type");
+        expect(work).not.toHaveProperty("association_type");
+      }
+    );
   });
 });

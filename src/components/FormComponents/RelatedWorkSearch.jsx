@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Button,
+  Chip,
   Grid,
   IconButton,
   InputAdornment,
@@ -21,12 +22,25 @@ import {
   fetchOrganizationLabels,
   getOrganizationNames,
   getTitle,
+  isCataloguePick,
+  isInitiative,
   resultToRelatedWork,
   searchCatalogue,
 } from "../../utils/catalogueSearch";
 
+// Marks a collection (resource type "initiative") in result rows and on the card
+const CollectionBadge = () => (
+  <Chip
+    size="small"
+    variant="outlined"
+    label={<I18n en="Collection" fr="Collection" />}
+    style={{ marginLeft: 8 }}
+    data-testid="collection-badge"
+  />
+);
+
 // One result in the dropdown: title and responsible organization(s)
-const SearchResultRow = ({ title, organizations }) => (
+const SearchResultRow = ({ title, organizations, collection }) => (
   <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
     <div style={{ flex: 1, minWidth: 0 }}>
       <Typography variant="body1">{title}</Typography>
@@ -36,12 +50,13 @@ const SearchResultRow = ({ title, organizations }) => (
         </Typography>
       )}
     </div>
+    {collection && <CollectionBadge />}
   </div>
 );
 
 // The record picked from the search, shown like a selected search result.
-// onClear (optional) shows an X that brings the search box back.
-const SelectedRecordCard = ({ title, identifier, onClear }) => {
+// onClear (optional) shows an X that unlocks the fields and brings the search box back.
+const SelectedRecordCard = ({ title, identifier, collection, onClear }) => {
   // Border in the region's primary colour
   const theme = useTheme();
   return (
@@ -65,12 +80,18 @@ const SelectedRecordCard = ({ title, identifier, onClear }) => {
         >
           <I18n en="CIOOS catalogue" fr="Catalogue du SIOOC" />
           {" · "}
-          {identifier.replace(/^https?:\/\//, "")}
+          {(identifier || "").replace(/^https?:\/\//, "")}
         </Typography>
       </div>
+      {collection && <CollectionBadge />}
       {onClear && (
         <Tooltip
-          title={<I18n en="Clear selection" fr="Effacer la sélection" />}
+          title={
+            <I18n
+              en="Clear selection to edit the fields"
+              fr="Effacer la sélection pour modifier les champs"
+            />
+          }
         >
           <IconButton
             size="small"
@@ -86,17 +107,27 @@ const SelectedRecordCard = ({ title, identifier, onClear }) => {
 };
 
 // Type-ahead search of the national CIOOS catalogue for a related work.
+// resource is the related work being edited: when it came from a pick (it has
+// catalogue_locked), it is shown as the selected card instead of the search box,
+// also after a reload.
 // onSelect receives the related-work fields filled from the picked record.
+// onUnlock is called by the card's X: the fields become editable again.
 // onManual (optional) shows an "Enter manually" button that reveals the form.
-const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
+const RelatedWorkSearch = ({
+  resource,
+  onSelect,
+  onUnlock,
+  onManual,
+  disabled,
+}) => {
   const { language } = useParams();
   const [inputValue, setInputValue] = useState("");
   const [debouncedInput] = useDebounce(inputValue, 500);
   const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(false);
-  // The picked record is shown as a selected card (not editable text). The search box
-  // only comes back when the user clears the card with its X.
-  const [selected, setSelected] = useState(null);
+  // A pick is shown as a selected card (not editable text), built from the saved
+  // related work. The search box only comes back when the user clears it with its X.
+  const selected = isCataloguePick(resource);
   // Focus the search box when it comes back after clearing a pick
   const [focusSearch, setFocusSearch] = useState(false);
   // Total number of matching records, for the "Showing N of total" footer
@@ -144,8 +175,7 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
   }, [debouncedInput]);
 
   function pick(record) {
-    // A pick fills the form; picking again (after clearing) replaces the form's values
-    setSelected(record);
+    // A pick fills and locks the form; picking again (after clearing) replaces the values
     setInputValue("");
     setOptions([]);
     onSelect(resultToRelatedWork(record));
@@ -181,8 +211,8 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
   }, [footer]);
 
   function clearSelection() {
-    // Only the search is cleared; the form keeps its values
-    setSelected(null);
+    // The form keeps its values, now editable
+    onUnlock();
     setFocusSearch(true);
   }
 
@@ -204,8 +234,13 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
         <Grid item xs>
           {selected ? (
             <SelectedRecordCard
-              title={getTitle(selected, language)}
-              identifier={resultToRelatedWork(selected).code}
+              title={
+                resource.title?.[language] ||
+                resource.title?.[language === "fr" ? "en" : "fr"] ||
+                ""
+              }
+              identifier={resource.code}
+              collection={Boolean(resource.initiative_type)}
               onClear={disabled ? undefined : () => clearSelection()}
             />
           ) : (
@@ -226,6 +261,7 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
                     option,
                     organizationLabels
                   )}
+                  collection={isInitiative(option)}
                 />
               )}
               PaperComponent={ResultsPaper}

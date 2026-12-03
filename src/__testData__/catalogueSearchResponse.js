@@ -59,6 +59,18 @@ export const recordMachineTranslated = {
   org_groups: ["resorg_belfast-area-watershed-group"],
 };
 
+// A collection (resource type "initiative"). Made up: the national catalogue has no
+// initiative records yet. English title only, to test filling both languages.
+export const recordInitiative = {
+  name: "ca-cioos_00000000-0000-4000-8000-000000000001",
+  organization: "cioos-atlantic",
+  title_translated: { en: "Bedford Basin Monitoring Program", fr: "" },
+  "resource-type": "initiative",
+  title: "Bedford Basin Monitoring Program",
+  title_translation_method: '{"en": "", "fr": ""}',
+  org_groups: ["resorg_bedford-institute-of-oceanography"],
+};
+
 // rows=0&facet.field=["groups"] response (trimmed; the real one lists 470 groups)
 export const groupsFacetResponse = {
   success: true,

@@ -14,9 +14,12 @@ import SelectInput from "../FormComponents/SelectInput";
 import {
   CATALOGUE_URL,
   fetchOrganizationLabels,
+  resultToRelatedWork,
   searchCatalogue,
+  unlockRelatedWork,
 } from "../../utils/catalogueSearch";
 import {
+  recordInitiative,
   recordMachineTranslated,
   recordWithDoi,
   recordWithoutIdentifier,
@@ -243,6 +246,145 @@ describe("<RelatedWorks />", () => {
   });
 });
 
+describe("<RelatedWorks /> locks on catalogue picks", () => {
+  const form = (wrapper) => wrapper.find(RelatedWorkForm);
+  const titleInputs = (wrapper) => form(wrapper).find(BilingualTextInput).find(TextField);
+  const identifierInput = (wrapper) =>
+    form(wrapper).find(TextField).filterWhere((f) => f.props().name === undefined).last();
+  // The form's two selects, in order: identifier type, relation type
+  const typeSelect = (wrapper) => form(wrapper).find(SelectInput).at(0);
+  const relationSelect = (wrapper) => form(wrapper).find(SelectInput).at(1);
+  const card = (wrapper) => wrapper.find('[data-testid="selected-record"]').hostNodes();
+  const cardX = (wrapper) =>
+    wrapper.find(IconButton).filterWhere((b) => b.props()["aria-label"] === "clear selection");
+
+  const pickNew = (record) => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+    pick(wrapper, record);
+    return wrapper;
+  };
+
+  it("locks the title, identifier and declared identifier type, not the relation", () => {
+    const wrapper = pickNew(recordWithDoi);
+
+    titleInputs(wrapper).forEach((input) => expect(input.props().disabled).toBe(true));
+    expect(identifierInput(wrapper).props().disabled).toBe(true);
+    expect(typeSelect(wrapper).props().disabled).toBe(true);
+    expect(relationSelect(wrapper).props().disabled).toBe(false);
+  });
+
+  it("shows locked fields on a grey background (keeping dark text), not editable ones", () => {
+    const wrapper = pickNew(recordWithoutIdentifier);
+    // makeStyles class names look like "makeStyles-locked-12"
+    const greyed = (field) =>
+      field.parents("div").someWhere((d) => /locked/.test(d.props().className || ""));
+
+    expect(greyed(identifierInput(wrapper))).toBe(true);
+    expect(greyed(typeSelect(wrapper))).toBe(false);
+    expect(greyed(relationSelect(wrapper))).toBe(false);
+  });
+
+  it("leaves the identifier type editable when the catalogue doesn't declare it", () => {
+    const wrapper = pickNew(recordWithoutIdentifier);
+
+    expect(identifierInput(wrapper).props().disabled).toBe(true);
+    expect(typeSelect(wrapper).props().disabled).toBe(false);
+  });
+
+  it("keeps the locks and the card after a reload (from the saved related work)", () => {
+    const saved = { ...resultToRelatedWork(recordWithDoi), association_type: "Cites" };
+    const wrapper = mount(<StatefulRelatedWorks initial={[saved]} />);
+
+    expect(card(wrapper).text()).toContain("Endeavour South Current Meter Deployed 2019-05-12");
+    expect(wrapper.find(RelatedWorkSearch).find(Autocomplete).exists()).toBe(false);
+    expect(identifierInput(wrapper).props().disabled).toBe(true);
+  });
+
+  it("the card's X unlocks every field and keeps the values", () => {
+    const wrapper = pickNew(recordWithDoi);
+
+    act(() => {
+      cardX(wrapper).props().onClick();
+    });
+    wrapper.update();
+
+    const { resource: unlocked } = form(wrapper).props();
+    expect(unlocked).not.toHaveProperty("catalogue_locked");
+    expect(unlocked.code).toBe("https://doi.org/10.34943/a6b1963d-034d-4ea3-9615-8063920b743c");
+    expect(unlocked.authority).toBe("DOI");
+    titleInputs(wrapper).forEach((input) => expect(input.props().disabled).toBe(false));
+    expect(identifierInput(wrapper).props().disabled).toBe(false);
+    expect(typeSelect(wrapper).props().disabled).toBe(false);
+    expect(wrapper.find(RelatedWorkSearch).find(Autocomplete).exists()).toBe(true);
+  });
+
+  it("a collection also locks the 'is part of' relation and shows a Collection badge", () => {
+    const wrapper = pickNew(recordInitiative);
+
+    const { resource: work } = form(wrapper).props();
+    expect(work.initiative_type).toBe("collection");
+    expect(work.association_type).toBe("IsPartOf");
+    expect(relationSelect(wrapper).props().disabled).toBe(true);
+    expect(card(wrapper).find('[data-testid="collection-badge"]').exists()).toBe(true);
+  });
+
+  it("a new pick on a former collection drops its initiative type", () => {
+    const wrapper = pickNew(recordInitiative);
+    act(() => {
+      cardX(wrapper).props().onClick();
+    });
+    wrapper.update();
+
+    pick(wrapper, recordWithDoi);
+
+    expect(form(wrapper).props().resource).not.toHaveProperty("initiative_type");
+  });
+
+  it("'Enter manually' items have no locks", () => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+    act(() => {
+      enterManuallyButton(wrapper).props().onClick();
+    });
+    wrapper.update();
+
+    expect(identifierInput(wrapper).props().disabled).toBe(false);
+    expect(form(wrapper).props().resource).not.toHaveProperty("initiative_type");
+  });
+
+  it("a duplicate of a locked item is unlocked", () => {
+    const saved = resultToRelatedWork(recordInitiative);
+    const updateResources = jest.fn();
+    const wrapper = mount(
+      <RelatedWorks resources={[saved]} updateResources={updateResources} />
+    );
+
+    act(() => {
+      wrapper.find(IconButton).filterWhere((b) => b.find("svg").length > 0).at(0).props().onClick();
+    });
+
+    const copy = lastUpdate(updateResources)[1];
+    expect(copy.title.en).toBe("Bedford Basin Monitoring Program (Copy)");
+    expect(copy).not.toHaveProperty("catalogue_locked");
+    expect(copy).not.toHaveProperty("initiative_type");
+  });
+
+  it("the trash icon still removes a locked item", () => {
+    const saved = resultToRelatedWork(recordWithDoi);
+    const updateResources = jest.fn();
+    const wrapper = mount(
+      <RelatedWorks resources={[saved]} updateResources={updateResources} />
+    );
+
+    act(() => {
+      wrapper.find(IconButton).filterWhere((b) => b.find("svg").length > 0).at(1).props().onClick();
+    });
+
+    expect(lastUpdate(updateResources)).toEqual([]);
+  });
+});
+
 describe("<RelatedWorkSearch />", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -350,6 +492,22 @@ describe("<RelatedWorkSearch />", () => {
     wrapper.update();
   };
 
+  // The card comes from the saved related work, so the search needs one that updates
+  const StatefulSearch = ({ onSelect = () => {}, disabled }) => {
+    const [work, setWork] = useState({ title: { en: "", fr: "" }, code: "" });
+    return (
+      <RelatedWorkSearch
+        resource={work}
+        disabled={disabled}
+        onSelect={(fields) => {
+          onSelect(fields);
+          setWork((current) => ({ ...unlockRelatedWork(current), ...fields }));
+        }}
+        onUnlock={() => setWork((current) => unlockRelatedWork(current))}
+      />
+    );
+  };
+
   const selectedCard = (wrapper) =>
     wrapper.find('[data-testid="selected-record"]').hostNodes();
 
@@ -365,7 +523,7 @@ describe("<RelatedWorkSearch />", () => {
 
   it("shows the pick as a selected card instead of an editable text box", async () => {
     const onSelect = jest.fn();
-    const wrapper = mount(<RelatedWorkSearch onSelect={onSelect} />);
+    const wrapper = mount(<StatefulSearch onSelect={onSelect} />);
 
     typeText(wrapper, "Endeavour");
     await advance(500);
@@ -381,12 +539,12 @@ describe("<RelatedWorkSearch />", () => {
     // No text box while a pick is shown, so it can't be typed over
     expect(wrapper.find(Autocomplete).exists()).toBe(false);
     expect(wrapper.find("input").exists()).toBe(false);
-    // Nothing left to search for, so the catalogue link is hidden too
-    expect(catalogueLink(wrapper).exists()).toBe(false);
+    // The catalogue link stays, opening the plain dataset list
+    expect(catalogueLink(wrapper).props().href).toBe(`${CATALOGUE_URL}/en/dataset`);
   });
 
   it("does not search again after a pick", async () => {
-    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+    const wrapper = mount(<StatefulSearch />);
 
     typeText(wrapper, "Endeavour");
     await advance(500);
@@ -396,9 +554,9 @@ describe("<RelatedWorkSearch />", () => {
     expect(searchCatalogue).toHaveBeenCalledTimes(1);
   });
 
-  it("the card's X brings back an empty search box without touching the form", async () => {
+  it("the card's X brings back an empty search box and unlocks the fields", async () => {
     const onSelect = jest.fn();
-    const wrapper = mount(<RelatedWorkSearch onSelect={onSelect} />);
+    const wrapper = mount(<StatefulSearch onSelect={onSelect} />);
 
     typeText(wrapper, "Endeavour");
     await advance(500);
@@ -411,7 +569,7 @@ describe("<RelatedWorkSearch />", () => {
   });
 
   it("searches again after the pick is cleared and new text is typed", async () => {
-    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+    const wrapper = mount(<StatefulSearch />);
 
     typeText(wrapper, "Endeavour");
     await advance(500);
@@ -425,7 +583,7 @@ describe("<RelatedWorkSearch />", () => {
   });
 
   it("cannot clear the pick when the form is disabled", async () => {
-    const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+    const wrapper = mount(<StatefulSearch />);
     typeText(wrapper, "Endeavour");
     await advance(500);
     pickInSearch(wrapper, recordWithDoi);
@@ -460,6 +618,19 @@ describe("<RelatedWorkSearch />", () => {
       expect(row.text()).not.toContain("cioos-pacific");
     });
 
+
+    it("mark collections with a Collection badge", async () => {
+      const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+      await advance(0);
+      wrapper.update();
+
+      expect(
+        renderRow(wrapper, recordInitiative).find('[data-testid="collection-badge"]').exists()
+      ).toBe(true);
+      expect(
+        renderRow(wrapper, recordWithDoi).find('[data-testid="collection-badge"]').exists()
+      ).toBe(false);
+    });
 
     it("fall back to a tidied group name when the label list fails", async () => {
       fetchOrganizationLabels.mockRejectedValueOnce(new Error("HTTP 500"));

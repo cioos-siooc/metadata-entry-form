@@ -30,6 +30,7 @@ import { En, Fr, I18n } from "../I18n";
 import RelatedWorkForm from "./RelatedWorkForm";
 import RelatedWorkSearch from "./RelatedWorkSearch";
 import { deepCopy, deepEquals } from "../../utils/misc";
+import { unlockRelatedWork } from "../../utils/catalogueSearch";
 
 const RelatedWorks = ({ updateResources, resources, disabled }) => {
   const getItemId = useStableItemIds("relatedwork");
@@ -88,7 +89,8 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   }
 
   function duplicateResource(i) {
-    const duplicatedResource = deepCopy(resources[i]);
+    // The copy's title changes, so it is no longer the catalogue record: unlocked
+    const duplicatedResource = unlockRelatedWork(deepCopy(resources[i]));
     if (duplicatedResource.title?.en) {
       duplicatedResource.title.en += " (Copy)";
     }
@@ -106,10 +108,20 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
 
   // A pick replaces the catalogue-provided fields of the active resource. The old
   // identifier type no longer matches the new identifier, so it is cleared; the
-  // relation type is the user's choice and is kept.
+  // relation type is the user's choice and is kept (a collection sets its own).
+  // Locks and collection membership from an earlier pick are replaced too.
   function applySearchResult(fields) {
-    updateActiveResource({ ...resourceStep, authority: "", ...fields });
+    updateActiveResource({
+      ...unlockRelatedWork(resourceStep),
+      authority: "",
+      ...fields,
+    });
     setHiddenFormIndex(null);
+  }
+
+  // Clearing the pick makes every field editable again; the values stay
+  function unlockActiveResource() {
+    updateActiveResource(unlockRelatedWork(resourceStep));
   }
 
   return (
@@ -232,7 +244,9 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
                 <RelatedWorkSearch
                   // A fresh, empty search box for each resource
                   key={activeResource}
+                  resource={resourceStep}
                   onSelect={(fields) => applySearchResult(fields)}
+                  onUnlock={() => unlockActiveResource()}
                   onManual={
                     hiddenFormIndex === activeResource
                       ? () => setHiddenFormIndex(null)

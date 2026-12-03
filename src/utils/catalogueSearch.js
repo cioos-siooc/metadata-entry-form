@@ -1,6 +1,8 @@
 // Search the national CIOOS catalogue (CKAN) for records to use as related works.
 // CKAN's package_search API allows cross-origin requests, so this runs in the browser.
 
+import associationTypeToIso from "../associationTypeMapping";
+
 // National CIOOS catalogue (CKAN). Set REACT_APP_CATALOGUE_URL to use another catalogue
 // (e.g. a test one). Deployments don't set it, so the national catalogue is the default.
 // Like every REACT_APP_ variable, it is read when the app is built or the dev server starts.
@@ -187,15 +189,74 @@ export function getTitleTranslations(result) {
   return { en: status("en"), fr: status("fr") };
 }
 
+// A collection in the catalogue: its resource type is "initiative"
+export function isInitiative(result) {
+  // Usually a plain string ("initiative"); a list or a JSON list text is accepted too
+  const raw = result["resource-type"];
+  const types = parseMaybeJson(raw, raw);
+  return (Array.isArray(types) ? types : [types]).some(
+    (type) => typeof type === "string" && type.trim().toLowerCase() === "initiative"
+  );
+}
+
 // Fields of a related work filled from a catalogue search result.
-// The user picks the relation type.
+// The user picks the relation type, except for collections.
+//
+// catalogue_locked lists the fields that came from the catalogue; the form shows them
+// read-only until the user clears the pick. It is saved with the related work so the
+// locks survive a reload, and the exports (ISO XML, DataCite, EML) ignore it.
 export function resultToRelatedWork(result) {
-  return {
+  const titles = getTitles(result);
+  const authority = getIdentifierType(result);
+  const fields = {
     // New objects per pick, so related works never share the same object
-    title: { ...getTitles(result), translations: getTitleTranslations(result) },
+    title: { ...titles, translations: getTitleTranslations(result) },
     code: getIdentifier(result),
-    authority: getIdentifierType(result),
+    authority,
+    // The identifier type is locked only when the catalogue declares it
+    catalogue_locked: authority ? ["title", "code", "authority"] : ["title", "code"],
   };
+
+  if (isInitiative(result)) {
+    // DO NOT REMOVE: the national CKAN "Collections" facet (ckanext-cioos_theme
+    // util/collections.py) lists this record as a member of the collection only when
+    // the related work has initiative_type "collection" (written to the ISO XML as
+    // DS_InitiativeTypeCode) and its title matches the collection's title exactly.
+    // That is why the title and the "is part of" relation are locked.
+    fields.title = {
+      ...fields.title,
+      // A collection with one title language gets it in both fields
+      en: titles.en || titles.fr,
+      fr: titles.fr || titles.en,
+    };
+    fields.initiative_type = "collection";
+    fields.association_type = "IsPartOf";
+    fields.association_type_iso = associationTypeToIso.IsPartOf;
+    fields.catalogue_locked = [...fields.catalogue_locked, "association_type"];
+  }
+  return fields;
+}
+
+// Whether a field of a saved related work was filled from the catalogue (read-only)
+export function isLockedField(relatedWork, field) {
+  return Boolean(relatedWork?.catalogue_locked?.includes(field));
+}
+
+// Whether a related work came from a catalogue pick that hasn't been cleared
+export function isCataloguePick(relatedWork) {
+  return Boolean(relatedWork?.catalogue_locked?.length);
+}
+
+// A copy that is no longer tied to the catalogue: every field editable, and no
+// longer a collection member (the keys are removed, not emptied, because the ISO
+// template writes DS_InitiativeTypeCode whenever initiative_type is present).
+export function unlockRelatedWork(relatedWork) {
+  const {
+    catalogue_locked: locked,
+    initiative_type: initiativeType,
+    ...unlocked
+  } = relatedWork;
+  return unlocked;
 }
 
 // --- Responsible organizations -------------------------------------------------------
