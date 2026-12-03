@@ -49,13 +49,13 @@ const styles = {
     "& .MuiListItemText-root": { opacity: 0 },
   },
 
-  // Inside a record: the layout reserves only the icon rail (the paper is
-  // position: fixed, so it can open wider without moving the page)...
-  drawerOverlayRoot: {
+  // Not kept open: the layout reserves only the icon rail (the paper is
+  // position: fixed, so it can open wider on hover without moving the page)...
+  drawerRail: {
     width: collapsedDrawerWidth,
   },
-  // ...and the opened paper reads as floating over the section rail.
-  drawerOverlayPaper: (theme) => ({
+  // ...and the hover-opened paper reads as floating over the page.
+  drawerFloating: (theme) => ({
     boxShadow: theme.shadows[8],
   }),
 

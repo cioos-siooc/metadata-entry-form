@@ -44,6 +44,9 @@ import recordScopes from "../Pages/recordScopes";
 // "Records", which therefore highlights by exclusion.
 const OWN_SECTIONS = ["contacts", "instruments", "platforms", "admin"];
 
+const PINNED_KEY = "cioos-nav-pinned";
+const HOVER_DELAY = 150;
+
 export default function NavDrawer({ children }) {
   const navigate = useNavigate();
   const theme = useTheme();
@@ -76,12 +79,61 @@ export default function NavDrawer({ children }) {
   // then shows every status, so the two never point at the same list.
   const inReviewQueue = listScope === "region" && listStatus === "submitted";
 
-  // Inside a record the form's own section rail takes over, so the app nav
-  // starts collapsed there and open everywhere else (on wide screens).
-  const [open, setOpen] = React.useState(!isMobile && !inRecord);
+  // Mobile: a temporary drawer the header's menu button opens.
+  const [mobileOpen, setMobileOpen] = React.useState(false);
   React.useEffect(() => {
-    setOpen(!isMobile && !inRecord);
-  }, [inRecord, isMobile]);
+    if (!isMobile) setMobileOpen(false);
+  }, [isMobile]);
+
+  // Desktop: each user's choice to keep the sidebar open or compact, kept in
+  // this browser under their own key, so people sharing a computer each get
+  // theirs back. Until they choose, it starts compact inside a record (the
+  // form's section rail is the navigation there) and open everywhere else.
+  const pinnedKey = `${PINNED_KEY}:${user?.uid || "anonymous"}`;
+  const readPinned = (key) => {
+    try {
+      const saved = window.localStorage.getItem(key);
+      return saved === null ? null : saved === "1";
+    } catch {
+      return null;
+    }
+  };
+  const [pinnedState, setPinnedState] = React.useState(() => ({
+    key: pinnedKey,
+    choice: readPinned(pinnedKey),
+  }));
+  // Another user signed in: load their choice instead.
+  if (pinnedState.key !== pinnedKey) {
+    setPinnedState({ key: pinnedKey, choice: readPinned(pinnedKey) });
+  }
+  const pinned = pinnedState.choice ?? !inRecord;
+  const togglePinned = () => {
+    const next = !pinned;
+    setPinnedState({ key: pinnedKey, choice: next });
+    // Collapsing under the pointer should show at once, not wait for it to
+    // leave.
+    setHovered(false);
+    try {
+      window.localStorage.setItem(pinnedKey, next ? "1" : "0");
+    } catch {
+      // Storage blocked (private window): the choice holds for this visit.
+    }
+  };
+
+  // A compact sidebar opens while the pointer rests on it, floating over the
+  // page instead of pushing it aside. A short delay keeps a pointer that
+  // only crosses the rail from flashing it open.
+  const [hovered, setHovered] = React.useState(false);
+  const hoverTimer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  const onRailEnter = () => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHovered(true), HOVER_DELAY);
+  };
+  const onRailLeave = () => {
+    clearTimeout(hoverTimer.current);
+    setHovered(false);
+  };
 
   const [whatsNewOpen, setWhatsNewOpen] = React.useState(false);
   const [connectedAccountsOpen, setConnectedAccountsOpen] =
@@ -188,31 +240,8 @@ export default function NavDrawer({ children }) {
   ].filter(Boolean);
 
   const showDrawer = Boolean(region && loggedIn);
-  const collapsed = !isMobile && !open;
-  // Inside a record the section rail is the navigation that matters, so the
-  // app nav keeps only its icon rail's width in the layout and, when opened,
-  // floats over the rail instead of pushing the form aside: two expanded
-  // navigation lists never sit side by side.
-  const overlay = !isMobile && inRecord;
-  const overlayOpen = overlay && open;
-  const paperRef = React.useRef(null);
-  React.useEffect(() => {
-    if (!overlayOpen) return undefined;
-    const close = (e) => {
-      if (
-        e.type === "keydown"
-          ? e.key === "Escape"
-          : !paperRef.current?.contains(e.target)
-      )
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [overlayOpen]);
+  const floating = !isMobile && !pinned && hovered;
+  const collapsed = !isMobile && !pinned && !hovered;
 
   return (
     <Box sx={styles.root}>
@@ -234,8 +263,8 @@ export default function NavDrawer({ children }) {
         region={region}
         user={user}
         showMenuButton={showDrawer && isMobile}
-        menuOpen={open}
-        onToggleMenu={() => setOpen((o) => !o)}
+        menuOpen={mobileOpen}
+        onToggleMenu={() => setMobileOpen((o) => !o)}
         onSwitchLanguage={() =>
           navigate(
             `/${language === "fr" ? "en" : "fr"}${pathname.slice(3)}${search}`,
@@ -252,20 +281,17 @@ export default function NavDrawer({ children }) {
       {showDrawer && (
         <Drawer
           variant={isMobile ? "temporary" : "permanent"}
-          open={open}
-          onClose={() => setOpen(false)}
-          sx={[
-            styles.drawer,
-            collapsed && styles.drawerCollapsed,
-            overlay && styles.drawerOverlayRoot,
-          ]}
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          sx={[styles.drawer, !isMobile && !pinned && styles.drawerRail]}
           slotProps={{
             paper: {
-              ref: paperRef,
+              onMouseEnter: isMobile || pinned ? undefined : onRailEnter,
+              onMouseLeave: isMobile || pinned ? undefined : onRailLeave,
               sx: [
                 styles.drawerPaper,
                 collapsed && styles.drawerCollapsed,
-                overlayOpen && styles.drawerOverlayPaper,
+                floating && styles.drawerFloating,
               ],
             },
           }}
@@ -315,7 +341,7 @@ export default function NavDrawer({ children }) {
                             item.selected && !childSelected ? "page" : undefined
                           }
                           onClick={() => {
-                            if (isMobile) setOpen(false);
+                            if (isMobile) setMobileOpen(false);
                           }}
                         >
                           <ListItemIcon>
@@ -335,7 +361,7 @@ export default function NavDrawer({ children }) {
                               selected={child.selected}
                               aria-current={child.selected ? "page" : undefined}
                               onClick={() => {
-                                if (isMobile) setOpen(false);
+                                if (isMobile) setMobileOpen(false);
                               }}
                             >
                               <ListItemText primary={child.label} />
@@ -356,7 +382,7 @@ export default function NavDrawer({ children }) {
                 placement="right"
                 title={
                   collapsed ? (
-                    <I18n en="Expand menu" fr="Développer le menu" />
+                    <I18n en="Keep menu open" fr="Garder le menu ouvert" />
                   ) : (
                     ""
                   )
@@ -364,26 +390,32 @@ export default function NavDrawer({ children }) {
               >
                 <ListItemButton
                   sx={styles.navItem}
-                  onClick={() => setOpen((o) => !o)}
+                  onClick={togglePinned}
                   aria-label={
-                    collapsed
+                    pinned
                       ? language === "fr"
-                        ? "Développer le menu"
-                        : "Expand menu"
-                      : language === "fr"
                         ? "Réduire le menu"
                         : "Collapse menu"
+                      : language === "fr"
+                        ? "Garder le menu ouvert"
+                        : "Keep menu open"
                   }
                 >
                   <ListItemIcon>
-                    {collapsed ? (
-                      <KeyboardDoubleArrowRight fontSize="small" />
-                    ) : (
+                    {pinned ? (
                       <KeyboardDoubleArrowLeft fontSize="small" />
+                    ) : (
+                      <KeyboardDoubleArrowRight fontSize="small" />
                     )}
                   </ListItemIcon>
                   <ListItemText
-                    primary={<I18n en="Collapse" fr="Réduire" />}
+                    primary={
+                      pinned ? (
+                        <I18n en="Collapse" fr="Réduire" />
+                      ) : (
+                        <I18n en="Keep open" fr="Garder ouvert" />
+                      )
+                    }
                     slotProps={{ primary: { sx: { color: "text.secondary" } } }}
                   />
                 </ListItemButton>
