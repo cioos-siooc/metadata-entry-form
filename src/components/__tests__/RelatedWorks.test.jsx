@@ -11,7 +11,10 @@ import RelatedWorkForm from "../FormComponents/RelatedWorkForm";
 import RelatedWorkSearch from "../FormComponents/RelatedWorkSearch";
 import BilingualTextInput from "../FormComponents/BilingualTextInput";
 import SelectInput from "../FormComponents/SelectInput";
-import { searchCatalogue } from "../../utils/catalogueSearch";
+import {
+  fetchOrganizationLabels,
+  searchCatalogue,
+} from "../../utils/catalogueSearch";
 import {
   recordMachineTranslated,
   recordWithDoi,
@@ -29,7 +32,13 @@ jest.mock("react-router-dom", () => ({
 jest.mock("../../utils/catalogueSearch", () => ({
   ...jest.requireActual("../../utils/catalogueSearch"),
   searchCatalogue: jest.fn(),
+  fetchOrganizationLabels: jest.fn(() => Promise.resolve({})),
 }));
+
+// CRA resets mocks before every test, so give the label list a default answer here
+beforeEach(() => {
+  fetchOrganizationLabels.mockResolvedValue({});
+});
 
 // RelatedWorks needs real state for "Add resource" to show the new item
 const StatefulRelatedWorks = ({ initial = [] }) => {
@@ -397,6 +406,64 @@ describe("<RelatedWorkSearch />", () => {
 
     expect(selectedCard(wrapper).exists()).toBe(true);
     expect(clearButton(wrapper).exists()).toBe(false);
+  });
+
+  describe("result rows", () => {
+    const labels = {
+      "resorg_ocean-networks-canada-society": "Ocean Networks Canada Society",
+    };
+
+    // Render what the dropdown shows for one result
+    const renderRow = (wrapper, record) =>
+      mount(<div>{wrapper.find(Autocomplete).props().renderOption(record)}</div>);
+
+    it("show the title and the responsible organization, without a DOI badge", async () => {
+      fetchOrganizationLabels.mockResolvedValueOnce(labels);
+      const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+      await advance(0);
+      wrapper.update();
+
+      const row = renderRow(wrapper, recordWithDoi);
+      expect(row.text()).toContain("Endeavour South Current Meter Deployed 2019-05-12");
+      expect(row.text()).toContain("Ocean Networks Canada Society");
+      expect(row.text()).not.toContain("DOI");
+      // No regional association on the row
+      expect(row.text()).not.toContain("cioos-pacific");
+    });
+
+
+    it("fall back to a tidied group name when the label list fails", async () => {
+      fetchOrganizationLabels.mockRejectedValueOnce(new Error("HTTP 500"));
+      const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+      await advance(0);
+      wrapper.update();
+
+      expect(renderRow(wrapper, recordWithDoi).text()).toContain(
+        "Ocean Networks Canada Society"
+      );
+    });
+
+    it("load the organization list when the search appears", async () => {
+      fetchOrganizationLabels.mockClear();
+      mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+      await advance(0);
+      expect(fetchOrganizationLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it("end with 'Showing N of total' below the results", async () => {
+      searchCatalogue.mockResolvedValue({
+        count: 104,
+        results: [recordWithDoi, recordWithoutIdentifier],
+      });
+      const wrapper = mount(<RelatedWorkSearch onSelect={jest.fn()} />);
+      typeText(wrapper, "Endeavour");
+      await advance(500);
+      wrapper.update();
+
+      const Footer = wrapper.find(Autocomplete).props().PaperComponent;
+      const paper = mount(<Footer>results</Footer>);
+      expect(paper.text()).toContain("Showing 2 of 104");
+    });
   });
 
   it("never selects a result on its own, even when there is only one", async () => {

@@ -2,6 +2,11 @@ import {
   buildSearchParams,
   buildSearchQuery,
   CATALOGUE_URL,
+  fetchOrganizationLabels,
+  getOrganizationNames,
+  getResponsibleOrganizations,
+  organizationLabel,
+  resetOrganizationLabels,
   getTitle,
   resultToRelatedWork,
   sanitizeQuery,
@@ -12,6 +17,7 @@ import {
 } from "../utils/catalogueSearch";
 import {
   COHERE_METHOD,
+  groupsFacetResponse,
   recordMachineTranslated,
   recordWithDoi,
   recordWithoutIdentifier,
@@ -32,7 +38,7 @@ describe("buildSearchParams", () => {
     expect(params.get("rows")).toBe("10");
     expect(params.get("fl")).toBe(SEARCH_FIELDS);
     expect(SEARCH_FIELDS).toBe(
-      "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method"
+      "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method,org_groups:groups"
     );
   });
 });
@@ -306,5 +312,88 @@ describe("getTitle", () => {
     expect(
       getTitle({ ...recordWithDoi, title_translated: { fr: "Seulement" } }, "en")
     ).toBe("Seulement");
+  });
+});
+
+describe("responsible organizations", () => {
+  it("are requested as org_groups:groups (plain 'groups' makes the catalogue fail)", () => {
+    expect(buildSearchParams("x").get("fl")).toContain("org_groups:groups");
+    expect(buildSearchParams("x").get("fl").split(",")).not.toContain("groups");
+  });
+
+  it("reads the group names from a list or from text", () => {
+    expect(getResponsibleOrganizations(recordWithDoi)).toEqual([
+      "resorg_ocean-networks-canada-society",
+    ]);
+    expect(
+      getResponsibleOrganizations({ org_groups: "['resorg_a', 'resorg_b']" })
+    ).toEqual(["resorg_a", "resorg_b"]);
+    expect(getResponsibleOrganizations({})).toEqual([]);
+  });
+
+  it("labels a group from the catalogue list, else from a tidied name", () => {
+    const labels = { "resorg_hakai-institute": "Hakai Institute" };
+    expect(organizationLabel("resorg_hakai-institute", labels)).toBe("Hakai Institute");
+    expect(organizationLabel("resorg_belfast-area-watershed-group", labels)).toBe(
+      "Belfast Area Watershed Group"
+    );
+    expect(organizationLabel("resorg_belfast-area-watershed-group", undefined)).toBe(
+      "Belfast Area Watershed Group"
+    );
+  });
+
+  it("shows at most two organizations, then +N", () => {
+    const labels = {};
+    const record = { org_groups: ["resorg_a", "resorg_b", "resorg_c", "resorg_d"] };
+    expect(getOrganizationNames(record, labels)).toBe("A · B +2");
+    expect(getOrganizationNames(recordWithDoi, {})).toBe(
+      "Ocean Networks Canada Society"
+    );
+    expect(getOrganizationNames({}, labels)).toBe("");
+  });
+});
+
+
+describe("fetchOrganizationLabels", () => {
+  beforeEach(() => resetOrganizationLabels());
+
+  const okFetch = () =>
+    jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(groupsFacetResponse),
+    });
+
+  it("asks the catalogue for every group's display name, without records", async () => {
+    const fetchFn = okFetch();
+    const labels = await fetchOrganizationLabels({ fetchFn });
+
+    const url = new URL(fetchFn.mock.calls[0][0]);
+    expect(url.searchParams.get("rows")).toBe("0");
+    expect(url.searchParams.get("facet.field")).toBe('["groups"]');
+    expect(url.searchParams.get("facet.limit")).toBe("-1");
+    expect(labels["resorg_ocean-networks-canada-society"]).toBe(
+      "Ocean Networks Canada Society"
+    );
+  });
+
+  it("is fetched once per session and shared by later calls", async () => {
+    const fetchFn = okFetch();
+    const [first, second] = await Promise.all([
+      fetchOrganizationLabels({ fetchFn }),
+      fetchOrganizationLabels({ fetchFn }),
+    ]);
+    await fetchOrganizationLabels({ fetchFn });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+  });
+
+  it("forgets a failed request so the next call retries", async () => {
+    const failing = jest.fn().mockResolvedValue({ ok: false, status: 500 });
+    await expect(fetchOrganizationLabels({ fetchFn: failing })).rejects.toThrow("500");
+
+    const fetchFn = okFetch();
+    await fetchOrganizationLabels({ fetchFn });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });

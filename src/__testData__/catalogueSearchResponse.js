@@ -1,6 +1,6 @@
 // Recorded from https://catalogue.cioos.ca/api/3/action/package_search on 2026-11-30
 // with fl=name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full
-// (trimmed to two results); title_translation_method added 2026-12-02 with the real values.
+// (trimmed to two results); title_translation_method and org_groups added 2026-12-02 with the real values.
 
 // A record with a DOI in its citation identifier
 export const recordWithDoi = {
@@ -22,6 +22,8 @@ export const recordWithDoi = {
   title: "Endeavour South Courantometre déployé 2019-05-12",
   // Neither title language was machine-translated
   title_translation_method: '{"en": "", "fr": ""}',
+  // Responsible organization(s), requested as fl=…,org_groups:groups
+  org_groups: ["resorg_ocean-networks-canada-society"],
 };
 
 // A record without any citation identifier
@@ -36,6 +38,7 @@ export const recordWithoutIdentifier = {
   title:
     "Ocean Tracking Network - Enregistrements de température des récepteurs acoustiques",
   title_translation_method: '{"en": "", "fr": ""}',
+  org_groups: ["resorg_ocean-tracking-network"],
 };
 
 // A DataStream record whose titles were machine-translated (real value for "BAWG")
@@ -46,8 +49,46 @@ export const recordMachineTranslated = {
   organization: "datastream",
   title_translated: { en: "BAWG", fr: "BAWG" },
   "resource-type": "dataset",
-  "unique-resource-identifier-full": [{ code: "https://doi.org/10.25976/58k1-hy96" }],
-  title_translation_method: JSON.stringify({ en: COHERE_METHOD, fr: COHERE_METHOD }),
+  "unique-resource-identifier-full": [
+    { code: "https://doi.org/10.25976/58k1-hy96" },
+  ],
+  title_translation_method: JSON.stringify({
+    en: COHERE_METHOD,
+    fr: COHERE_METHOD,
+  }),
+  org_groups: ["resorg_belfast-area-watershed-group"],
+};
+
+// rows=0&facet.field=["groups"] response (trimmed; the real one lists 470 groups)
+export const groupsFacetResponse = {
+  success: true,
+  result: {
+    count: 3952,
+    results: [],
+    search_facets: {
+      groups: {
+        title: "groups",
+        items: [
+          {
+            name: "resorg_ocean-networks-canada-society",
+            display_name: "Ocean Networks Canada Society",
+            count: 1727,
+          },
+          {
+            name: "resorg_ocean-tracking-network",
+            display_name: "Ocean Tracking Network",
+            count: 12,
+          },
+          {
+            name: "resorg_hakai-institute",
+            display_name: "Hakai Institute",
+            count: 273,
+          },
+          { name: "resorg_mi", display_name: "MI", count: 3 },
+        ],
+      },
+    },
+  },
 };
 
 export const searchResponse = {

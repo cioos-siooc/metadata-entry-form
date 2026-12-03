@@ -11,8 +11,13 @@ const MIN_PREFIX_LENGTH = 3;
 export const SEARCH_ROWS = 10;
 
 // The "extras_" prefix is required: without it CKAN silently drops these fields.
+// "org_groups:groups" returns the responsible organizations under another name. Asking for
+// plain "groups" makes the national catalogue answer HTTP 500: the CIOOS theme's
+// after_dataset_search (ckanext-cioos_theme plugin.py) reads group["id"] on each group,
+// but with fl the groups are plain names. Renaming the field skips that code. The proper
+// fix belongs in the theme; this keeps working after it.
 export const SEARCH_FIELDS =
-  "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method";
+  "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method,org_groups:groups";
 
 const DOI_PATTERN = /10\.\d{4,9}\/\S+/;
 
@@ -69,9 +74,12 @@ export function buildSearchParams(text) {
 }
 
 export async function searchCatalogue(text, { signal, fetchFn = fetch } = {}) {
-  const response = await fetchFn(`${SEARCH_ENDPOINT}?${buildSearchParams(text)}`, {
-    signal,
-  });
+  const response = await fetchFn(
+    `${SEARCH_ENDPOINT}?${buildSearchParams(text)}`,
+    {
+      signal,
+    }
+  );
   if (!response.ok) {
     throw new Error(`Catalogue search failed: HTTP ${response.status}`);
   }
@@ -102,7 +110,10 @@ export function getTitle(result, language) {
 }
 
 export function getCitationIdentifiers(result) {
-  const identifiers = parseMaybeJson(result["unique-resource-identifier-full"], []);
+  const identifiers = parseMaybeJson(
+    result["unique-resource-identifier-full"],
+    []
+  );
   return Array.isArray(identifiers) ? identifiers : [];
 }
 
@@ -152,7 +163,8 @@ export const VERIFIED_TITLE_TRANSLATIONS = {
 export function getTitleTranslations(result) {
   const methods = parseMaybeJson(result.title_translation_method, {}) || {};
   const status = (lang) => {
-    const method = typeof methods[lang] === "string" ? methods[lang].trim() : "";
+    const method =
+      typeof methods[lang] === "string" ? methods[lang].trim() : "";
     return method
       ? { verified: false, message: method }
       : { ...VERIFIED_TITLE_TRANSLATIONS[lang] };
@@ -169,4 +181,86 @@ export function resultToRelatedWork(result) {
     code: getIdentifier(result),
     authority: getIdentifierType(result),
   };
+}
+
+// --- Responsible organizations -------------------------------------------------------
+
+// Group names of the record's responsible organizations, e.g. "resorg_hakai-institute".
+// Usually a list; accepts a text form like "['resorg_a', 'resorg_b']" too.
+export function getResponsibleOrganizations(result) {
+  const groups = result.org_groups;
+  if (Array.isArray(groups)) return groups.filter(Boolean);
+  if (typeof groups === "string") {
+    return (groups.match(/[A-Za-z0-9_.-]+/g) || []).filter((g) =>
+      g.includes("_")
+    );
+  }
+  return [];
+}
+
+// Display name from the catalogue's list; otherwise the name tidied up
+// ("resorg_belfast-area-watershed-group" -> "Belfast Area Watershed Group").
+export function organizationLabel(groupName, labels) {
+  if (labels && labels[groupName]) return labels[groupName];
+  return groupName
+    .replace(/^resorg_/, "")
+    .split("-")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+const MAX_ORGANIZATIONS_SHOWN = 2;
+
+// "A · B +2" for a result row
+export function getOrganizationNames(result, labels) {
+  const names = getResponsibleOrganizations(result).map((name) =>
+    organizationLabel(name, labels)
+  );
+  const shown = names.slice(0, MAX_ORGANIZATIONS_SHOWN).join(" · ");
+  const more = names.length - MAX_ORGANIZATIONS_SHOWN;
+  return more > 0 ? `${shown} +${more}` : shown;
+}
+
+// Once-per-session list of every responsible-organization group's display name,
+// { "resorg_hakai-institute": "Hakai Institute", ... }. Kept in this module (in memory
+// for as long as the page is open) as a promise, so simultaneous callers share one
+// request. rows=0 returns only facet counts, which the theme bug above doesn't touch.
+let organizationLabels = null;
+
+export function fetchOrganizationLabels({ fetchFn = fetch } = {}) {
+  if (!organizationLabels) {
+    const params = new URLSearchParams({
+      rows: "0",
+      "facet.field": '["groups"]',
+      "facet.limit": "-1",
+    });
+    organizationLabels = fetchFn(`${SEARCH_ENDPOINT}?${params}`)
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Organization list failed: HTTP ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(({ result }) => {
+        const items = result.search_facets?.groups?.items || [];
+        return Object.fromEntries(
+          items.map(({ name, display_name: displayName }) => [
+            name,
+            displayName,
+          ])
+        );
+      })
+      .catch((error) => {
+        // Forget the failure so the next call retries
+        organizationLabels = null;
+        throw error;
+      });
+  }
+  return organizationLabels;
+}
+
+// For tests: forget the cached list
+export function resetOrganizationLabels() {
+  organizationLabels = null;
 }

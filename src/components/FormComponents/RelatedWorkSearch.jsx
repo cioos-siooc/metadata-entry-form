@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Grid,
@@ -17,10 +17,26 @@ import { useDebounce } from "use-debounce";
 import { En, Fr, I18n } from "../I18n";
 import { QuestionText } from "./QuestionStyles";
 import {
+  fetchOrganizationLabels,
+  getOrganizationNames,
   getTitle,
   resultToRelatedWork,
   searchCatalogue,
 } from "../../utils/catalogueSearch";
+
+// One result in the dropdown: title and responsible organization(s)
+const SearchResultRow = ({ title, organizations }) => (
+  <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <Typography variant="body1">{title}</Typography>
+      {organizations && (
+        <Typography variant="body2" color="textSecondary" noWrap>
+          {organizations}
+        </Typography>
+      )}
+    </div>
+  </div>
+);
 
 // The record picked from the search, shown like a selected search result.
 // onClear (optional) shows an X that brings the search box back.
@@ -82,6 +98,24 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
   const [selected, setSelected] = useState(null);
   // Focus the search box when it comes back after clearing a pick
   const [focusSearch, setFocusSearch] = useState(false);
+  // Total number of matching records, for the "Showing N of total" footer
+  const [total, setTotal] = useState(0);
+  // Responsible-organization display names, fetched once per session (cached in
+  // catalogueSearch.js); until then, or if it fails, rows show tidied group names
+  const [organizationLabels, setOrganizationLabels] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    fetchOrganizationLabels()
+      .then((labels) => {
+        // An empty list changes nothing on screen, so skip the update
+        if (active && Object.keys(labels).length) setOrganizationLabels(labels);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const text = debouncedInput.trim();
@@ -95,8 +129,9 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
     const controller = new AbortController();
     setLoading(true);
     searchCatalogue(text, { signal: controller.signal })
-      .then(({ results }) => {
+      .then(({ count, results }) => {
         setOptions(results);
+        setTotal(count);
         setLoading(false);
       })
       .catch((error) => {
@@ -114,6 +149,35 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
     setOptions([]);
     onSelect(resultToRelatedWork(record));
   }
+
+  const footer =
+    options.length > 0
+      ? {
+          en: `Showing ${options.length} of ${total}`,
+          fr: `${options.length} sur ${total} affichés`,
+        }[language === "fr" ? "fr" : "en"]
+      : "";
+
+  // Dropdown paper with the "Showing N of total" footer under the results
+  const ResultsPaper = useMemo(() => {
+    const Component = ({ children, ...paperProps }) => (
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      <Paper {...paperProps}>
+        {children}
+        {footer && (
+          <Typography
+            variant="caption"
+            color="textSecondary"
+            component="div"
+            style={{ padding: "4px 16px 8px" }}
+          >
+            {footer}
+          </Typography>
+        )}
+      </Paper>
+    );
+    return Component;
+  }, [footer]);
 
   function clearSelection() {
     // Only the search is cleared; the form keeps its values
@@ -154,6 +218,16 @@ const RelatedWorkSearch = ({ onSelect, onManual, disabled }) => {
               getOptionLabel={(option) =>
                 typeof option === "string" ? option : getTitle(option, language)
               }
+              renderOption={(option) => (
+                <SearchResultRow
+                  title={getTitle(option, language)}
+                  organizations={getOrganizationNames(
+                    option,
+                    organizationLabels
+                  )}
+                />
+              )}
+              PaperComponent={ResultsPaper}
               inputValue={inputValue}
               // The box only searches; a pick is shown as the selected card
               value={null}
