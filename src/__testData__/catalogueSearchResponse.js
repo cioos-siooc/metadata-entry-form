@@ -1,6 +1,6 @@
 // Recorded from https://catalogue.cioos.ca/api/3/action/package_search on 2026-11-30
 // with fl=name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full
-// (trimmed to two results); title_translation_method and org_groups added 2026-12-02 with the real values.
+// (trimmed); title_translation_method and org_groups added 2026-12-02 with the real values.
 
 // A record with a DOI in its citation identifier
 export const recordWithDoi = {
@@ -100,14 +100,5 @@ export const groupsFacetResponse = {
         ],
       },
     },
-  },
-};
-
-export const searchResponse = {
-  help: "https://catalogue.cioos.ca/api/3/action/help_show?name=package_search",
-  success: true,
-  result: {
-    count: 104,
-    results: [recordWithDoi, recordWithoutIdentifier],
   },
 };

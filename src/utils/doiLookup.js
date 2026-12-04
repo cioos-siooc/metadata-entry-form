@@ -8,6 +8,7 @@ import {
   SEARCH_FIELDS,
   VERIFIED_TITLE_TRANSLATIONS,
 } from "./catalogueSearch";
+import { parseDoi, toDoiUrl } from "./doi";
 
 // DataCite REST API (public reads, no account needed). Set REACT_APP_DATACITE_API_URL to
 // use another instance, e.g. the test server https://api.test.datacite.org.
@@ -16,25 +17,6 @@ export const DATACITE_API_URL = (
   process.env.REACT_APP_DATACITE_API_URL || DEFAULT_DATACITE_API_URL
 ).replace(/\/+$/, "");
 const DATACITE_DOIS_ENDPOINT = `${DATACITE_API_URL}/dois`;
-
-// "10." + registrant code (4-9 digits) + "/" + suffix, optionally written as a link
-// (https://doi.org/…, http://dx.doi.org/…, doi.org/…) or with a "doi:" prefix.
-const DOI_FORMS =
-  /^(?:(?:https?:\/\/)?(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)$/i;
-
-// The bare DOI, lower-cased (DOIs are case-insensitive), or null if the text isn't one.
-// Trailing punctuation from copying out of a sentence is dropped.
-export function parseDoi(text) {
-  const match = (text || "").trim().match(DOI_FORMS);
-  if (!match) return null;
-  const doi = match[1].replace(/[.,;:)\]]+$/, "").toLowerCase();
-  // Something must remain after the "/"
-  return /^10\.\d{4,9}\/.+/.test(doi) ? doi : null;
-}
-
-export function toDoiUrl(doi) {
-  return `https://doi.org/${doi}`;
-}
 
 // Where a related work was picked from. Saved with it (as picked_from) so the selected
 // card can name the source after a reload; the exports ignore it.

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Button,
   Chip,
@@ -22,12 +22,14 @@ import {
   fetchOrganizationLabels,
   getOrganizationNames,
   getTitle,
+  titleIn,
   isCataloguePick,
   isInitiative,
   resultToRelatedWork,
   searchCatalogue,
 } from "../../utils/catalogueSearch";
-import { lookupDoi, parseDoi, SOURCES } from "../../utils/doiLookup";
+import { lookupDoi, SOURCES } from "../../utils/doiLookup";
+import { parseDoi } from "../../utils/doi";
 
 // Where a pick came from, for result rows and the selected card. Picks saved before
 // picked_from existed came from the catalogue.
@@ -44,14 +46,10 @@ const sourceLabel = (source, language) =>
 // related-work fields already filled.
 const isExternal = (option) => Boolean(option && option.relatedWork);
 
-// Title of a related work in the page language, falling back to the other language
-const workTitle = (work, language) =>
-  work.title?.[language] || work.title?.[language === "fr" ? "en" : "fr"] || "";
-
 // Title shown for a result, whether a catalogue record or a DataCite DOI
 const optionTitle = (option, language) =>
   isExternal(option)
-    ? workTitle(option.relatedWork, language)
+    ? titleIn(option.relatedWork.title, language)
     : getTitle(option, language);
 
 // How long a title search or DOI lookup may take before it counts as failed
@@ -192,8 +190,6 @@ const RelatedWorkSearch = ({
   const selected = isCataloguePick(resource);
   // Focus the search box when it comes back after clearing a pick
   const [focusSearch, setFocusSearch] = useState(false);
-  // Total number of matching records, for the "Showing N of total" footer
-  const [total, setTotal] = useState(0);
   // Whether the options come from a DOI lookup (their rows then name the source)
   const [doiResults, setDoiResults] = useState(false);
   // Responsible-organization display names, fetched once per session (cached in
@@ -239,19 +235,18 @@ const RelatedWorkSearch = ({
     const doi = parseDoi(text);
     const request = doi
       ? lookupDoi(doi, { signal: controller.signal }).then((hit) => {
-          if (!hit) return { count: 0, results: [] };
+          if (!hit) return [];
           const option = hit.record || {
             relatedWork: hit.relatedWork,
             source: hit.source,
           };
-          return { count: 1, results: [option] };
+          return [option];
         })
       : searchCatalogue(text, { signal: controller.signal });
     request
-      .then(({ count, results }) => {
+      .then((results) => {
         clearTimeout(timer);
         setOptions(results);
-        setTotal(count);
         setDoiResults(Boolean(doi));
         setLoading(false);
         if (!results.length) {
@@ -280,35 +275,6 @@ const RelatedWorkSearch = ({
       isExternal(record) ? record.relatedWork : resultToRelatedWork(record)
     );
   }
-
-  const footer =
-    options.length > 0
-      ? {
-          en: `Showing ${options.length} of ${total}`,
-          fr: `${options.length} sur ${total} affichés`,
-        }[language === "fr" ? "fr" : "en"]
-      : "";
-
-  // Dropdown paper with the "Showing N of total" footer under the results
-  const ResultsPaper = useMemo(() => {
-    const Component = ({ children, ...paperProps }) => (
-      // eslint-disable-next-line react/jsx-props-no-spreading
-      <Paper {...paperProps}>
-        {children}
-        {footer && (
-          <Typography
-            variant="caption"
-            color="textSecondary"
-            component="div"
-            style={{ padding: "4px 16px 8px" }}
-          >
-            {footer}
-          </Typography>
-        )}
-      </Paper>
-    );
-    return Component;
-  }, [footer]);
 
   // Hidden as soon as the user types something else (or picks, which empties the box)
   const shownMessage =
@@ -341,7 +307,7 @@ const RelatedWorkSearch = ({
         <Grid item xs>
           {selected ? (
             <SelectedRecordCard
-              title={workTitle(resource, language)}
+              title={titleIn(resource.title, language)}
               identifier={resource.code}
               source={sourceLabel(resource.picked_from, language)}
               collection={Boolean(resource.initiative_type)}
@@ -401,7 +367,6 @@ const RelatedWorkSearch = ({
                     />
                   )
                 }
-                PaperComponent={ResultsPaper}
                 inputValue={inputValue}
                 // The box only searches; a pick is shown as the selected card
                 value={null}

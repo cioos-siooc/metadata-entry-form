@@ -2,6 +2,7 @@
 // CKAN's package_search API allows cross-origin requests, so this runs in the browser.
 
 import associationTypeToIso from "../associationTypeMapping";
+import { parseDoi, toDoiUrl } from "./doi";
 
 // National CIOOS catalogue (CKAN). Set REACT_APP_CATALOGUE_URL to use another catalogue
 // (e.g. a test one). Deployments don't set it, so the national catalogue is the default.
@@ -15,7 +16,7 @@ export const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
 // A prefix wildcard on a shorter word matches far too much ("O*" matches every record).
 const MIN_PREFIX_LENGTH = 3;
 
-export const SEARCH_ROWS = 10;
+const SEARCH_ROWS = 10;
 
 // The "extras_" prefix is required: without it CKAN silently drops these fields.
 // "org_groups:groups" returns the responsible organizations under another name. Asking for
@@ -26,11 +27,9 @@ export const SEARCH_ROWS = 10;
 export const SEARCH_FIELDS =
   "name,title_translated,organization,extras_resource-type,extras_unique-resource-identifier-full,extras_title_translation_method,org_groups:groups";
 
-const DOI_PATTERN = /10\.\d{4,9}\/\S+/;
-
 // The user's text never contains Solr syntax: special characters (including ":", which
 // would turn a word into a field name) are replaced with spaces.
-export function sanitizeQuery(text) {
+function sanitizeQuery(text) {
   return (text || "")
     .replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, " ")
     .replace(/\s+/g, " ")
@@ -41,7 +40,7 @@ export function sanitizeQuery(text) {
 // query itself because the CIOOS theme (ckanext-cioos_theme before_dataset_search)
 // overwrites any qf parameter with its own field list (title, tags, description...).
 // title_fr uses French analysis (accents, elisions).
-export const TITLE_FIELDS = ["title_en", "title_fr"];
+const TITLE_FIELDS = ["title_en", "title_fr"];
 
 // The catalogue stores words lower-cased and without accents, but Solr doesn't apply
 // that to a word ending in *, so the prefix has to be prepared here ("Québe" -> "quebe").
@@ -72,7 +71,7 @@ export function buildSearchQuery(text) {
   return TITLE_FIELDS.map((field) => `${field}:(${required})`).join(" OR ");
 }
 
-export function buildSearchParams(text) {
+function buildSearchParams(text) {
   return new URLSearchParams({
     q: buildSearchQuery(text),
     rows: String(SEARCH_ROWS),
@@ -81,7 +80,7 @@ export function buildSearchParams(text) {
 }
 
 // The catalogue's own search page, in the page language, searching the user's text
-// (if any). For people who want to browse beyond the 10 results shown here.
+// (if any). For people who want to browse beyond the results shown here.
 export function catalogueSearchPageUrl(text, language) {
   const lang = language === "fr" ? "fr" : "en";
   const query = (text || "").trim();
@@ -90,79 +89,47 @@ export function catalogueSearchPageUrl(text, language) {
   }`;
 }
 
+// The matching records (at most SEARCH_ROWS)
 export async function searchCatalogue(text, { signal, fetchFn = fetch } = {}) {
   const response = await fetchFn(
     `${SEARCH_ENDPOINT}?${buildSearchParams(text)}`,
-    {
-      signal,
-    }
+    { signal }
   );
   if (!response.ok) {
     throw new Error(`Catalogue search failed: HTTP ${response.status}`);
   }
   const { result } = await response.json();
-  return { count: result.count, results: result.results };
-}
-
-// Some fields come back as JSON strings depending on how they were indexed.
-function parseMaybeJson(value, fallback) {
-  if (typeof value !== "string") return value ?? fallback;
-  try {
-    return JSON.parse(value);
-  } catch (e) {
-    return fallback;
-  }
-}
-
-export function getTitles(result) {
-  const titles = parseMaybeJson(result.title_translated, {}) || {};
-  return { en: titles.en || "", fr: titles.fr || "" };
+  return result.results;
 }
 
 // Title in the page language, falling back to the other language.
-export function getTitle(result, language) {
-  const titles = getTitles(result);
+// titles is { en, fr }, from a catalogue record or a related work.
+export function titleIn(titles, language) {
   const other = language === "fr" ? "en" : "fr";
-  return titles[language] || titles[other] || result.name || "";
+  return titles?.[language] || titles?.[other] || "";
+}
+
+function getTitles(result) {
+  const titles = result.title_translated || {};
+  return { en: titles.en || "", fr: titles.fr || "" };
+}
+
+export function getTitle(result, language) {
+  return titleIn(getTitles(result), language) || result.name || "";
 }
 
 export function getCitationIdentifiers(result) {
-  const identifiers = parseMaybeJson(
-    result["unique-resource-identifier-full"],
-    []
-  );
+  const identifiers = result["unique-resource-identifier-full"];
   return Array.isArray(identifiers) ? identifiers : [];
 }
 
-function toDoiUrl(code) {
-  if (/^https?:\/\//i.test(code)) return code;
-  return `https://doi.org/${code.match(DOI_PATTERN)[0]}`;
-}
-
-function findDoiEntry(result) {
-  return getCitationIdentifiers(result).find(
-    ({ code }) => code && DOI_PATTERN.test(code)
+// The record's DOI (bare), from the first citation identifier that is one, or null
+function findDoi(result) {
+  return (
+    getCitationIdentifiers(result)
+      .map(({ code }) => parseDoi(code))
+      .find(Boolean) || null
   );
-}
-
-// DOI first; otherwise the record's page in the national catalogue.
-export function getIdentifier(result) {
-  const doiEntry = findDoiEntry(result);
-  if (doiEntry) return toDoiUrl(doiEntry.code.trim());
-  return `${CATALOGUE_URL}/dataset/${result.name}`;
-}
-
-// Identifier type, set only when the citation identifier declares a DOI (authority
-// "DataCite" or a doi.org code-space). Otherwise left blank for the user to choose:
-// - the code looks like a DOI but nothing is declared (e.g. DataStream harvests only the code)
-// - no usable citation identifier, so the identifier is the catalogue page
-export function getIdentifierType(result) {
-  const doiEntry = findDoiEntry(result);
-  if (!doiEntry) return "";
-  const authority = (doiEntry.authority || "").trim().toLowerCase();
-  const codeSpace = (doiEntry["code-space"] || "").toLowerCase();
-  if (authority === "datacite" || codeSpace.includes("doi.org")) return "DOI";
-  return "";
 }
 
 // Translation status of a title language when the catalogue records no machine
@@ -177,8 +144,14 @@ export const VERIFIED_TITLE_TRANSLATIONS = {
 // DataStream/Cohere, Hakai/Amazon) fill the same field from their own translation step.
 // title_translation_method is {"en": method, "fr": method}: a non-empty method ->
 // { verified: false, message: method }; empty, missing or unreadable -> { verified: true }
-export function getTitleTranslations(result) {
-  const methods = parseMaybeJson(result.title_translation_method, {}) || {};
+function getTitleTranslations(result) {
+  // The only field the catalogue returns as JSON text
+  let methods = {};
+  try {
+    methods = JSON.parse(result.title_translation_method) || {};
+  } catch (e) {
+    // missing or unreadable: treated as verified
+  }
   const status = (lang) => {
     const method =
       typeof methods[lang] === "string" ? methods[lang].trim() : "";
@@ -191,30 +164,26 @@ export function getTitleTranslations(result) {
 
 // A collection in the catalogue: its resource type is "initiative"
 export function isInitiative(result) {
-  // Usually a plain string ("initiative"); a list or a JSON list text is accepted too
-  const raw = result["resource-type"];
-  const types = parseMaybeJson(raw, raw);
-  return (Array.isArray(types) ? types : [types]).some(
-    (type) => typeof type === "string" && type.trim().toLowerCase() === "initiative"
-  );
+  const type = result["resource-type"];
+  return typeof type === "string" && type.trim().toLowerCase() === "initiative";
 }
 
 // Fields of a related work filled from a catalogue search result.
-// The user picks the relation type, except for collections.
+// The identifier is the record's DOI (type DOI), else its catalogue page (type left for
+// the user). The user picks the relation type, except for collections.
 //
 // catalogue_locked lists the fields that came from the catalogue; the form shows them
 // read-only until the user clears the pick. It is saved with the related work so the
 // locks survive a reload, and the exports (ISO XML, DataCite, EML) ignore it.
 export function resultToRelatedWork(result) {
   const titles = getTitles(result);
-  const authority = getIdentifierType(result);
+  const doi = findDoi(result);
   const fields = {
     // New objects per pick, so related works never share the same object
     title: { ...titles, translations: getTitleTranslations(result) },
-    code: getIdentifier(result),
-    authority,
-    // The identifier type is locked only when the catalogue declares it
-    catalogue_locked: authority ? ["title", "code", "authority"] : ["title", "code"],
+    code: doi ? toDoiUrl(doi) : `${CATALOGUE_URL}/dataset/${result.name}`,
+    authority: doi ? "DOI" : "",
+    catalogue_locked: doi ? ["title", "code", "authority"] : ["title", "code"],
   };
 
   if (isInitiative(result)) {
@@ -262,22 +231,14 @@ export function unlockRelatedWork(relatedWork) {
 
 // --- Responsible organizations -------------------------------------------------------
 
-// Group names of the record's responsible organizations, e.g. "resorg_hakai-institute".
-// Usually a list; accepts a text form like "['resorg_a', 'resorg_b']" too.
-export function getResponsibleOrganizations(result) {
-  const groups = result.org_groups;
-  if (Array.isArray(groups)) return groups.filter(Boolean);
-  if (typeof groups === "string") {
-    return (groups.match(/[A-Za-z0-9_.-]+/g) || []).filter((g) =>
-      g.includes("_")
-    );
-  }
-  return [];
+// Group names of the record's responsible organizations, e.g. "resorg_hakai-institute"
+function getResponsibleOrganizations(result) {
+  return Array.isArray(result.org_groups) ? result.org_groups.filter(Boolean) : [];
 }
 
 // Display name from the catalogue's list; otherwise the name tidied up
 // ("resorg_belfast-area-watershed-group" -> "Belfast Area Watershed Group").
-export function organizationLabel(groupName, labels) {
+function organizationLabel(groupName, labels) {
   if (labels && labels[groupName]) return labels[groupName];
   return groupName
     .replace(/^resorg_/, "")

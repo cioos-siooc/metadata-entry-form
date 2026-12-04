@@ -12,6 +12,7 @@ import SelectInput from "./SelectInput";
 import { QuestionText, SupplementalText } from "./QuestionStyles";
 import associationTypeToIso from "../../associationTypeMapping"
 import { isLockedField } from "../../utils/catalogueSearch";
+import { parseDoi } from "../../utils/doi";
 
 const validateURL = (url) => !url || validator.isURL(url);
 
@@ -80,7 +81,8 @@ const RelatedWorkForm = ({ resource, onChange, disabled }) => {
       const updated = { ...resource, code: e.target.value };
 
       switch (true) {
-        case urlIsValid(updated.code) && /^http.?:\/\/doi\.org\//i.test(updated.code):
+        // Any way of writing a DOI (bare, doi:, doi.org link...), as in the search box
+        case Boolean(parseDoi(updated.code)):
           updated.authority = 'DOI'
           break;
         case urlIsValid(updated.code):
