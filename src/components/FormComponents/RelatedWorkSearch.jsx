@@ -10,7 +10,7 @@ import {
   Tooltip,
   Typography,
 } from "@material-ui/core";
-import { useTheme } from "@material-ui/core/styles";
+import { makeStyles, useTheme } from "@material-ui/core/styles";
 import { Clear, OpenInNew, Search } from "@material-ui/icons";
 import Autocomplete from "@material-ui/lab/Autocomplete";
 import { useParams } from "react-router-dom";
@@ -53,6 +53,34 @@ const optionTitle = (option, language) =>
   isExternal(option)
     ? workTitle(option.relatedWork, language)
     : getTitle(option, language);
+
+// How long a title search or DOI lookup may take before it counts as failed
+export const SEARCH_TIMEOUT_MS = 10000;
+
+// Shown when a search gives nothing to pick: "not found" messages as the only row of
+// the dropdown, the "unavailable" error under the search box
+const SEARCH_MESSAGES = {
+  noResults: { en: "No results found", fr: "Aucun résultat trouvé" },
+  doiNotFound: {
+    en: "DOI not found in the CIOOS catalogue or DataCite",
+    fr: "DOI introuvable dans le catalogue du SIOOC ni dans DataCite",
+  },
+  unavailable: {
+    en: "Search unavailable. Please try again later.",
+    fr: "Recherche indisponible. Veuillez réessayer plus tard.",
+  },
+};
+
+// The dropdown row standing in for results when nothing was found. It can't be picked.
+const isNotFoundRow = (option) => Boolean(option && option.notFound);
+
+const useStyles = makeStyles({
+  // MUI fades disabled rows; the "not found" row is disabled only so it can't be
+  // picked, so keep it readable, on the light CIOOS grey used for locked fields
+  option: {
+    '&[aria-disabled="true"]': { opacity: 1, backgroundColor: "#f8f8f8" },
+  },
+});
 
 // Marks a collection (resource type "initiative") in result rows and on the card
 const CollectionBadge = () => (
@@ -154,6 +182,7 @@ const RelatedWorkSearch = ({
   disabled,
 }) => {
   const { language } = useParams();
+  const classes = useStyles();
   const [inputValue, setInputValue] = useState("");
   const [debouncedInput] = useDebounce(inputValue, 500);
   const [options, setOptions] = useState([]);
@@ -170,6 +199,9 @@ const RelatedWorkSearch = ({
   // Responsible-organization display names, fetched once per session (cached in
   // catalogueSearch.js); until then, or if it fails, rows show tidied group names
   const [organizationLabels, setOrganizationLabels] = useState({});
+  // Outcome of the last search with nothing to pick ({ key, text }: a SEARCH_MESSAGES
+  // key and the text searched). Shown only while the box still holds that text.
+  const [message, setMessage] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -189,12 +221,19 @@ const RelatedWorkSearch = ({
     if (!text) {
       setOptions([]);
       setLoading(false);
+      setMessage(null);
       return undefined;
     }
 
-    // Cancel this request if the text changes before it answers
+    // Cancel this request if the text changes before it answers, or after the timeout
     const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, SEARCH_TIMEOUT_MS);
     setLoading(true);
+    setMessage(null);
     // A DOI is looked up exactly (catalogue, then DataCite) instead of
     // searching titles
     const doi = parseDoi(text);
@@ -210,17 +249,27 @@ const RelatedWorkSearch = ({
       : searchCatalogue(text, { signal: controller.signal });
     request
       .then(({ count, results }) => {
+        clearTimeout(timer);
         setOptions(results);
         setTotal(count);
         setDoiResults(Boolean(doi));
         setLoading(false);
+        if (!results.length) {
+          setMessage({ key: doi ? "doiNotFound" : "noResults", text });
+        }
       })
       .catch((error) => {
-        if (error.name === "AbortError") return;
+        clearTimeout(timer);
+        // Cancelled because the text changed: a newer search takes over, no error
+        if (error.name === "AbortError" && !timedOut) return;
         setOptions([]);
         setLoading(false);
+        setMessage({ key: "unavailable", text });
       });
-    return () => controller.abort();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [debouncedInput]);
 
   function pick(record) {
@@ -261,6 +310,13 @@ const RelatedWorkSearch = ({
     return Component;
   }, [footer]);
 
+  // Hidden as soon as the user types something else (or picks, which empties the box)
+  const shownMessage =
+    message && !loading && message.text === inputValue.trim()
+      ? message.key
+      : null;
+  const notFound = shownMessage && shownMessage !== "unavailable";
+
   function clearSelection() {
     // The form keeps its values, now editable
     onUnlock();
@@ -292,83 +348,122 @@ const RelatedWorkSearch = ({
               onClear={disabled ? undefined : () => clearSelection()}
             />
           ) : (
-            <Autocomplete
-              freeSolo
-              disabled={disabled}
-              options={options}
-              loading={loading}
-              // The catalogue already filtered the results
-              filterOptions={(x) => x}
-              getOptionLabel={(option) =>
-                typeof option === "string" ? option : optionTitle(option, language)
-              }
-              renderOption={(option) => (
-                <SearchResultRow
-                  title={optionTitle(option, language)}
-                  organizations={
-                    isExternal(option)
-                      ? ""
-                      : getOrganizationNames(option, organizationLabels)
-                  }
-                  collection={!isExternal(option) && isInitiative(option)}
-                  source={
-                    doiResults
-                      ? sourceLabel(
-                          isExternal(option) ? option.source : SOURCES.catalogue,
-                          language
-                        )
-                      : ""
-                  }
-                />
+            <>
+              <Autocomplete
+                freeSolo
+                disabled={disabled}
+                classes={{ option: classes.option }}
+                options={notFound ? [{ notFound: shownMessage }] : options}
+                getOptionDisabled={isNotFoundRow}
+                // The list's own top and bottom padding would leave white bands
+                // around the grey "not found" row
+                ListboxProps={notFound ? { style: { padding: 0 } } : undefined}
+                loading={loading}
+                // The catalogue already filtered the results
+                filterOptions={(x) => x}
+                getOptionLabel={(option) => {
+                  if (typeof option === "string") return option;
+                  return isNotFoundRow(option)
+                    ? ""
+                    : optionTitle(option, language);
+                }}
+                renderOption={(option) =>
+                  isNotFoundRow(option) ? (
+                    <Typography
+                      variant="body2"
+                      color="textSecondary"
+                      data-testid="search-not-found"
+                    >
+                      <I18n
+                        en={SEARCH_MESSAGES[option.notFound].en}
+                        fr={SEARCH_MESSAGES[option.notFound].fr}
+                      />
+                    </Typography>
+                  ) : (
+                    <SearchResultRow
+                      title={optionTitle(option, language)}
+                      organizations={
+                        isExternal(option)
+                          ? ""
+                          : getOrganizationNames(option, organizationLabels)
+                      }
+                      collection={!isExternal(option) && isInitiative(option)}
+                      source={
+                        doiResults
+                          ? sourceLabel(
+                              isExternal(option)
+                                ? option.source
+                                : SOURCES.catalogue,
+                              language
+                            )
+                          : ""
+                      }
+                    />
+                  )
+                }
+                PaperComponent={ResultsPaper}
+                inputValue={inputValue}
+                // The box only searches; a pick is shown as the selected card
+                value={null}
+                onInputChange={(e, value, reason) => {
+                  // "reset" fires as the box empties itself after a pick
+                  if (reason !== "reset") setInputValue(value);
+                }}
+                onChange={(e, value) => {
+                  // Free text (pressing Enter) is not a pick
+                  if (value && typeof value === "object") pick(value);
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    // eslint-disable-next-line react/jsx-props-no-spreading
+                    {...params}
+                    // eslint-disable-next-line jsx-a11y/no-autofocus
+                    autoFocus={focusSearch}
+                    placeholder={
+                      language === "fr"
+                        ? "p. ex. bassin de Bedford"
+                        : "e.g. Bedford Basin"
+                    }
+                    variant="outlined"
+                    InputProps={{
+                      ...params.InputProps,
+                      // Forwarded to the <input>; it has no visible label, so it is
+                      // named for screen readers (keeps Autocomplete's own input props)
+                      inputProps: {
+                        ...params.inputProps,
+                        "aria-label":
+                          language === "fr"
+                            ? "Rechercher dans le catalogue du SIOOC"
+                            : "Search the CIOOS catalogue",
+                      },
+                      // Search icon so the field reads as a search box
+                      startAdornment: (
+                        <>
+                          <InputAdornment position="start">
+                            <Search color="action" />
+                          </InputAdornment>
+                          {params.InputProps.startAdornment}
+                        </>
+                      ),
+                    }}
+                  />
+                )}
+              />
+              {shownMessage === "unavailable" && (
+                <Typography
+                  variant="body2"
+                  role="status"
+                  data-testid="search-message"
+                  color="error"
+                  style={{ marginTop: 4 }}
+                >
+                  <I18n
+                    en={SEARCH_MESSAGES.unavailable.en}
+                    fr={SEARCH_MESSAGES.unavailable.fr}
+                  />
+                </Typography>
               )}
-              PaperComponent={ResultsPaper}
-              inputValue={inputValue}
-              // The box only searches; a pick is shown as the selected card
-              value={null}
-              onInputChange={(e, value, reason) => {
-                // "reset" fires as the box empties itself after a pick
-                if (reason !== "reset") setInputValue(value);
-              }}
-              onChange={(e, value) => {
-                // Free text (pressing Enter) is not a pick
-                if (value && typeof value === "object") pick(value);
-              }}
-              renderInput={(params) => (
-                <TextField
-                  // eslint-disable-next-line react/jsx-props-no-spreading
-                  {...params}
-                  // eslint-disable-next-line jsx-a11y/no-autofocus
-                  autoFocus={focusSearch}
-                  placeholder={
-                    language === "fr"
-                      ? "p. ex. bassin de Bedford"
-                      : "e.g. Bedford Basin"
-                  }
-                  variant="outlined"
-                  InputProps={{
-                    ...params.InputProps,
-                    // Forwarded to the <input>; it has no visible label, so it is
-                    // named for screen readers (keeps Autocomplete's own input props)
-                    inputProps: {
-                      ...params.inputProps,
-                      "aria-label":
-                        language === "fr"
-                          ? "Rechercher dans le catalogue du SIOOC"
-                          : "Search the CIOOS catalogue",
-                    },
-                    // Search icon so the field reads as a search box
-                    startAdornment: (
-                      <>
-                        <InputAdornment position="start">
-                          <Search color="action" />
-                        </InputAdornment>
-                        {params.InputProps.startAdornment}
-                      </>
-                    ),
-                  }}
-                />
-              )}
-            />
+            </>
           )}
         </Grid>
         <Grid item xs>
@@ -392,7 +487,11 @@ const RelatedWorkSearch = ({
                 fr="catalogue national du SIOOC"
               />
               <OpenInNew
-                style={{ fontSize: "1em", marginLeft: 2, verticalAlign: "-0.125em" }}
+                style={{
+                  fontSize: "1em",
+                  marginLeft: 2,
+                  verticalAlign: "-0.125em",
+                }}
                 aria-label={
                   language === "fr"
                     ? "s'ouvre dans un nouvel onglet"

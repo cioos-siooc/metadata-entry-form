@@ -815,12 +815,189 @@ describe("DOI lookup in the search box", () => {
     expect(card(wrapper).text()).toContain("CIOOS catalogue");
   });
 
-  it("shows no result when no source knows the DOI", async () => {
+  it("shows only a 'DOI not found' row when no source knows the DOI", async () => {
     lookupDoi.mockResolvedValue(null);
     const wrapper = newItem();
 
     await typeInSearch(wrapper, "10.9999/does-not-exist");
 
-    expect(options(wrapper)).toEqual([]);
+    expect(options(wrapper)).toEqual([{ notFound: "doiNotFound" }]);
+  });
+});
+
+describe("search messages", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    searchCatalogue.mockReset();
+    lookupDoi.mockReset();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const advance = async (ms) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
+
+  const mountSearch = () =>
+    mount(<RelatedWorkSearch onSelect={jest.fn()} onManual={jest.fn()} />);
+
+  const typeText = async (wrapper, text) => {
+    act(() => {
+      wrapper.find(Autocomplete).props().onInputChange({}, text, "input");
+    });
+    await advance(500);
+    wrapper.update();
+  };
+
+  const message = (wrapper) => wrapper.find('[data-testid="search-message"]').hostNodes();
+  const dropdownOptions = (wrapper) => wrapper.find(Autocomplete).props().options;
+  // Renders a dropdown row the way the Autocomplete would
+  const renderRow = (wrapper, option) =>
+    mount(<div>{wrapper.find(Autocomplete).props().renderOption(option)}</div>);
+  // The text of the single "not found" row, or null when the dropdown has real results
+  const notFoundRow = (wrapper) => {
+    const rows = dropdownOptions(wrapper);
+    const autocomplete = wrapper.find(Autocomplete).props();
+    if (rows.length !== 1 || !autocomplete.getOptionDisabled(rows[0])) return null;
+    return renderRow(wrapper, rows[0]).text();
+  };
+
+  // A request that never answers, but rejects like fetch when its signal is aborted
+  const hanging = (text, { signal }) =>
+    new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        reject(error);
+      });
+    });
+
+  it("shows nothing before the user types", () => {
+    const wrapper = mountSearch();
+
+    expect(message(wrapper)).toHaveLength(0);
+    expect(dropdownOptions(wrapper)).toEqual([]);
+  });
+
+  it("shows a 'No results found' row in the dropdown that can't be picked", async () => {
+    searchCatalogue.mockResolvedValue({ count: 0, results: [] });
+    const onSelect = jest.fn();
+    const wrapper = mount(<RelatedWorkSearch onSelect={onSelect} onManual={jest.fn()} />);
+
+    await typeText(wrapper, "zzqqxx");
+
+    expect(notFoundRow(wrapper)).toBe("No results found");
+    // The grey row fills the dropdown, with no white list padding around it
+    expect(wrapper.find(Autocomplete).props().ListboxProps.style.padding).toBe(0);
+    // Not shown under the box, and the input keeps the typed text (the row has no label)
+    expect(message(wrapper)).toHaveLength(0);
+    expect(wrapper.find(Autocomplete).props().getOptionLabel(dropdownOptions(wrapper)[0])).toBe("");
+    // No "Showing N of total" footer for it
+    expect(wrapper.find(Autocomplete).text()).not.toContain("Showing");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("says the DOI was not found when neither the catalogue nor DataCite has it", async () => {
+    lookupDoi.mockResolvedValue(null);
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "10.9999/does-not-exist");
+
+    expect(notFoundRow(wrapper)).toBe("DOI not found in the CIOOS catalogue or DataCite");
+    expect(message(wrapper)).toHaveLength(0);
+  });
+
+  it("shows no message when there are results", async () => {
+    searchCatalogue.mockResolvedValue({ count: 1, results: [recordWithDoi] });
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "Endeavour");
+
+    expect(message(wrapper)).toHaveLength(0);
+    expect(notFoundRow(wrapper)).toBeNull();
+    // Real results keep the list's usual padding
+    expect(wrapper.find(Autocomplete).props().ListboxProps).toBeUndefined();
+  });
+
+  it("says the search is unavailable when the request fails, keeping Enter manually", async () => {
+    searchCatalogue.mockRejectedValue(new Error("Catalogue search failed: HTTP 500"));
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "Endeavour");
+
+    expect(message(wrapper).text()).toContain("Search unavailable");
+    // The error stays under the box, not in the dropdown
+    expect(dropdownOptions(wrapper)).toEqual([]);
+    expect(enterManuallyButton(wrapper)).toHaveLength(1);
+  });
+
+  it("says the search is unavailable when the DOI lookup fails", async () => {
+    lookupDoi.mockRejectedValue(new Error("DataCite DOI lookup failed: HTTP 503"));
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "10.5281/zenodo.1");
+
+    expect(message(wrapper).text()).toContain("Search unavailable");
+  });
+
+  it("gives up after 10 seconds without an answer", async () => {
+    searchCatalogue.mockImplementation(hanging);
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "Endeavour");
+    await advance(9900);
+    wrapper.update();
+    expect(message(wrapper)).toHaveLength(0);
+    expect(wrapper.find(Autocomplete).props().loading).toBe(true);
+
+    await advance(100);
+    wrapper.update();
+    expect(message(wrapper).text()).toContain("Search unavailable");
+    expect(wrapper.find(Autocomplete).props().loading).toBe(false);
+    expect(searchCatalogue.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it("shows no error when a request is cancelled because the text changed", async () => {
+    searchCatalogue.mockImplementationOnce(hanging);
+    searchCatalogue.mockResolvedValueOnce({ count: 1, results: [recordWithDoi] });
+    const wrapper = mountSearch();
+
+    await typeText(wrapper, "Endea");
+    await typeText(wrapper, "Endeavour");
+
+    expect(searchCatalogue.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(message(wrapper)).toHaveLength(0);
+    expect(wrapper.find(Autocomplete).props().options).toEqual([recordWithDoi]);
+  });
+
+  it("removes the 'No results found' row as soon as the user types again", async () => {
+    searchCatalogue.mockResolvedValue({ count: 0, results: [] });
+    const wrapper = mountSearch();
+    await typeText(wrapper, "zzqqxx");
+    expect(notFoundRow(wrapper)).toBe("No results found");
+
+    act(() => {
+      wrapper.find(Autocomplete).props().onInputChange({}, "zzqqxxy", "input");
+    });
+    wrapper.update();
+
+    expect(dropdownOptions(wrapper)).toEqual([]);
+  });
+
+  it("hides the 'Search unavailable' message as soon as the user types again", async () => {
+    searchCatalogue.mockRejectedValue(new Error("Catalogue search failed: HTTP 500"));
+    const wrapper = mountSearch();
+    await typeText(wrapper, "Endeavour");
+
+    act(() => {
+      wrapper.find(Autocomplete).props().onInputChange({}, "Endeavours", "input");
+    });
+    wrapper.update();
+
+    expect(message(wrapper)).toHaveLength(0);
   });
 });
