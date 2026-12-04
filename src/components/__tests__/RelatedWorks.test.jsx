@@ -18,6 +18,7 @@ import {
   searchCatalogue,
   unlockRelatedWork,
 } from "../../utils/catalogueSearch";
+import { lookupDoi, SOURCES } from "../../utils/doiLookup";
 import {
   recordInitiative,
   recordMachineTranslated,
@@ -37,6 +38,12 @@ jest.mock("../../utils/catalogueSearch", () => ({
   ...jest.requireActual("../../utils/catalogueSearch"),
   searchCatalogue: jest.fn(),
   fetchOrganizationLabels: jest.fn(() => Promise.resolve({})),
+}));
+
+// Keep the real DOI parser; only the lookup (network) is faked
+jest.mock("../../utils/doiLookup", () => ({
+  ...jest.requireActual("../../utils/doiLookup"),
+  lookupDoi: jest.fn(),
 }));
 
 // CRA resets mocks before every test, so give the label list a default answer here
@@ -674,5 +681,146 @@ describe("<RelatedWorkSearch />", () => {
     await advance(500);
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("DOI lookup in the search box", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    searchCatalogue.mockReset();
+    lookupDoi.mockReset();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const advance = async (ms) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
+
+  const typeInSearch = async (wrapper, text) => {
+    act(() => {
+      wrapper.find(RelatedWorkSearch).find(Autocomplete).props().onInputChange({}, text, "input");
+    });
+    await advance(500);
+    wrapper.update();
+  };
+
+  const options = (wrapper) => wrapper.find(RelatedWorkSearch).find(Autocomplete).props().options;
+  const renderRow = (wrapper, option) =>
+    mount(<div>{wrapper.find(Autocomplete).props().renderOption(option)}</div>);
+  const card = (wrapper) => wrapper.find('[data-testid="selected-record"]').hostNodes();
+
+  // What lookupDoi returns for a DOI found in DataCite (English title only)
+  const dataciteHit = {
+    source: SOURCES.datacite,
+    relatedWork: {
+      title: { en: "Annonaceae Juss., Gen. Pl. 1789: 283 (Jussieu 1789", fr: "" },
+      code: "https://doi.org/10.5281/zenodo.23768743",
+      authority: "DOI",
+      picked_from: SOURCES.datacite,
+      catalogue_locked: ["code", "authority"],
+    },
+  };
+
+  const newItem = () => {
+    const wrapper = mount(<StatefulRelatedWorks />);
+    clickAddResource(wrapper);
+    return wrapper;
+  };
+
+  it("looks up a pasted DOI instead of searching titles", async () => {
+    lookupDoi.mockResolvedValue(dataciteHit);
+    const wrapper = newItem();
+
+    await typeInSearch(wrapper, "https://doi.org/10.5281/ZENODO.23768743");
+
+    expect(searchCatalogue).not.toHaveBeenCalled();
+    expect(lookupDoi).toHaveBeenCalledTimes(1);
+    expect(lookupDoi.mock.calls[0][0]).toBe("10.5281/zenodo.23768743");
+    expect(options(wrapper)).toHaveLength(1);
+  });
+
+  it("still searches titles for ordinary text", async () => {
+    searchCatalogue.mockResolvedValue({ count: 0, results: [] });
+    const wrapper = newItem();
+
+    await typeInSearch(wrapper, "Bedford Basin");
+
+    expect(lookupDoi).not.toHaveBeenCalled();
+    expect(searchCatalogue).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the source on a DataCite result row", async () => {
+    lookupDoi.mockResolvedValue(dataciteHit);
+    const wrapper = newItem();
+
+    await typeInSearch(wrapper, "10.5281/zenodo.23768743");
+
+    const row = renderRow(wrapper, options(wrapper)[0]);
+    expect(row.text()).toContain("Annonaceae Juss.");
+    expect(row.text()).toContain("DataCite");
+  });
+
+  it("shows 'CIOOS catalogue' and the organization on a catalogue result row", async () => {
+    lookupDoi.mockResolvedValue({ source: SOURCES.catalogue, record: recordWithDoi });
+    const wrapper = newItem();
+
+    await typeInSearch(wrapper, "10.34943/a6b1963d-034d-4ea3-9615-8063920b743c");
+
+    const row = renderRow(wrapper, options(wrapper)[0]);
+    expect(row.text()).toContain("CIOOS catalogue · Ocean Networks Canada Society");
+  });
+
+  it("a DataCite pick fills the DOI, locks identifier and type, and leaves the title editable", async () => {
+    lookupDoi.mockResolvedValue(dataciteHit);
+    const wrapper = newItem();
+    await typeInSearch(wrapper, "10.5281/zenodo.23768743");
+
+    pick(wrapper, options(wrapper)[0]);
+
+    const { resource: work } = wrapper.find(RelatedWorkForm).props();
+    expect(work.code).toBe("https://doi.org/10.5281/zenodo.23768743");
+    expect(work.authority).toBe("DOI");
+    expect(work.title.en).toBe("Annonaceae Juss., Gen. Pl. 1789: 283 (Jussieu 1789");
+    expect(work.picked_from).toBe(SOURCES.datacite);
+    wrapper
+      .find(RelatedWorkForm)
+      .find(BilingualTextInput)
+      .find(TextField)
+      .forEach((input) => expect(input.props().disabled).toBe(false));
+    expect(card(wrapper).text()).toContain("DataCite · doi.org/10.5281/zenodo.23768743");
+  });
+
+  it("a catalogue pick after clearing a DataCite pick names the catalogue again", async () => {
+    lookupDoi.mockResolvedValue(dataciteHit);
+    const wrapper = newItem();
+    await typeInSearch(wrapper, "10.5281/zenodo.23768743");
+    pick(wrapper, options(wrapper)[0]);
+    act(() => {
+      wrapper
+        .find(IconButton)
+        .filterWhere((b) => b.props()["aria-label"] === "clear selection")
+        .props()
+        .onClick();
+    });
+    wrapper.update();
+
+    pick(wrapper, recordWithDoi);
+
+    expect(wrapper.find(RelatedWorkForm).props().resource).not.toHaveProperty("picked_from");
+    expect(card(wrapper).text()).toContain("CIOOS catalogue");
+  });
+
+  it("shows no result when no source knows the DOI", async () => {
+    lookupDoi.mockResolvedValue(null);
+    const wrapper = newItem();
+
+    await typeInSearch(wrapper, "10.9999/does-not-exist");
+
+    expect(options(wrapper)).toEqual([]);
   });
 });

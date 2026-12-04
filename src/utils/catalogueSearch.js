@@ -10,7 +10,7 @@ const DEFAULT_CATALOGUE_URL = "https://catalogue.cioos.ca";
 export const CATALOGUE_URL = (
   process.env.REACT_APP_CATALOGUE_URL || DEFAULT_CATALOGUE_URL
 ).replace(/\/+$/, "");
-const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
+export const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
 
 // A prefix wildcard on a shorter word matches far too much ("O*" matches every record).
 const MIN_PREFIX_LENGTH = 3;
@@ -247,13 +247,14 @@ export function isCataloguePick(relatedWork) {
   return Boolean(relatedWork?.catalogue_locked?.length);
 }
 
-// A copy that is no longer tied to the catalogue: every field editable, and no
+// A copy that is no longer tied to the pick: every field editable, no source, and no
 // longer a collection member (the keys are removed, not emptied, because the ISO
 // template writes DS_InitiativeTypeCode whenever initiative_type is present).
 export function unlockRelatedWork(relatedWork) {
   const {
     catalogue_locked: locked,
     initiative_type: initiativeType,
+    picked_from: pickedFrom,
     ...unlocked
   } = relatedWork;
   return unlocked;

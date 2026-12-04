@@ -27,6 +27,32 @@ import {
   resultToRelatedWork,
   searchCatalogue,
 } from "../../utils/catalogueSearch";
+import { lookupDoi, parseDoi, SOURCES } from "../../utils/doiLookup";
+
+// Where a pick came from, for result rows and the selected card. Picks saved before
+// picked_from existed came from the catalogue.
+const SOURCE_LABELS = {
+  [SOURCES.catalogue]: { en: "CIOOS catalogue", fr: "Catalogue du SIOOC" },
+  [SOURCES.datacite]: { en: "DataCite", fr: "DataCite" },
+};
+const sourceLabel = (source, language) =>
+  (SOURCE_LABELS[source] || SOURCE_LABELS[SOURCES.catalogue])[
+    language === "fr" ? "fr" : "en"
+  ];
+
+// A DOI found in DataCite (not a catalogue record): it carries the
+// related-work fields already filled.
+const isExternal = (option) => Boolean(option && option.relatedWork);
+
+// Title of a related work in the page language, falling back to the other language
+const workTitle = (work, language) =>
+  work.title?.[language] || work.title?.[language === "fr" ? "en" : "fr"] || "";
+
+// Title shown for a result, whether a catalogue record or a DataCite DOI
+const optionTitle = (option, language) =>
+  isExternal(option)
+    ? workTitle(option.relatedWork, language)
+    : getTitle(option, language);
 
 // Marks a collection (resource type "initiative") in result rows and on the card
 const CollectionBadge = () => (
@@ -39,14 +65,15 @@ const CollectionBadge = () => (
   />
 );
 
-// One result in the dropdown: title and responsible organization(s)
-const SearchResultRow = ({ title, organizations, collection }) => (
+// One result in the dropdown: title and responsible organization(s). A DOI lookup
+// result also names its source (CIOOS catalogue or DataCite).
+const SearchResultRow = ({ title, organizations, collection, source }) => (
   <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
     <div style={{ flex: 1, minWidth: 0 }}>
       <Typography variant="body1">{title}</Typography>
-      {organizations && (
+      {(source || organizations) && (
         <Typography variant="body2" color="textSecondary" noWrap>
-          {organizations}
+          {[source, organizations].filter(Boolean).join(" · ")}
         </Typography>
       )}
     </div>
@@ -56,7 +83,13 @@ const SearchResultRow = ({ title, organizations, collection }) => (
 
 // The record picked from the search, shown like a selected search result.
 // onClear (optional) shows an X that unlocks the fields and brings the search box back.
-const SelectedRecordCard = ({ title, identifier, collection, onClear }) => {
+const SelectedRecordCard = ({
+  title,
+  identifier,
+  source,
+  collection,
+  onClear,
+}) => {
   // Border in the region's primary colour
   const theme = useTheme();
   return (
@@ -78,7 +111,7 @@ const SelectedRecordCard = ({ title, identifier, collection, onClear }) => {
           noWrap
           title={identifier}
         >
-          <I18n en="CIOOS catalogue" fr="Catalogue du SIOOC" />
+          {source}
           {" · "}
           {(identifier || "").replace(/^https?:\/\//, "")}
         </Typography>
@@ -132,6 +165,8 @@ const RelatedWorkSearch = ({
   const [focusSearch, setFocusSearch] = useState(false);
   // Total number of matching records, for the "Showing N of total" footer
   const [total, setTotal] = useState(0);
+  // Whether the options come from a DOI lookup (their rows then name the source)
+  const [doiResults, setDoiResults] = useState(false);
   // Responsible-organization display names, fetched once per session (cached in
   // catalogueSearch.js); until then, or if it fails, rows show tidied group names
   const [organizationLabels, setOrganizationLabels] = useState({});
@@ -160,10 +195,24 @@ const RelatedWorkSearch = ({
     // Cancel this request if the text changes before it answers
     const controller = new AbortController();
     setLoading(true);
-    searchCatalogue(text, { signal: controller.signal })
+    // A DOI is looked up exactly (catalogue, then DataCite) instead of
+    // searching titles
+    const doi = parseDoi(text);
+    const request = doi
+      ? lookupDoi(doi, { signal: controller.signal }).then((hit) => {
+          if (!hit) return { count: 0, results: [] };
+          const option = hit.record || {
+            relatedWork: hit.relatedWork,
+            source: hit.source,
+          };
+          return { count: 1, results: [option] };
+        })
+      : searchCatalogue(text, { signal: controller.signal });
+    request
       .then(({ count, results }) => {
         setOptions(results);
         setTotal(count);
+        setDoiResults(Boolean(doi));
         setLoading(false);
       })
       .catch((error) => {
@@ -178,7 +227,9 @@ const RelatedWorkSearch = ({
     // A pick fills and locks the form; picking again (after clearing) replaces the values
     setInputValue("");
     setOptions([]);
-    onSelect(resultToRelatedWork(record));
+    onSelect(
+      isExternal(record) ? record.relatedWork : resultToRelatedWork(record)
+    );
   }
 
   const footer =
@@ -234,12 +285,9 @@ const RelatedWorkSearch = ({
         <Grid item xs>
           {selected ? (
             <SelectedRecordCard
-              title={
-                resource.title?.[language] ||
-                resource.title?.[language === "fr" ? "en" : "fr"] ||
-                ""
-              }
+              title={workTitle(resource, language)}
               identifier={resource.code}
+              source={sourceLabel(resource.picked_from, language)}
               collection={Boolean(resource.initiative_type)}
               onClear={disabled ? undefined : () => clearSelection()}
             />
@@ -252,16 +300,25 @@ const RelatedWorkSearch = ({
               // The catalogue already filtered the results
               filterOptions={(x) => x}
               getOptionLabel={(option) =>
-                typeof option === "string" ? option : getTitle(option, language)
+                typeof option === "string" ? option : optionTitle(option, language)
               }
               renderOption={(option) => (
                 <SearchResultRow
-                  title={getTitle(option, language)}
-                  organizations={getOrganizationNames(
-                    option,
-                    organizationLabels
-                  )}
-                  collection={isInitiative(option)}
+                  title={optionTitle(option, language)}
+                  organizations={
+                    isExternal(option)
+                      ? ""
+                      : getOrganizationNames(option, organizationLabels)
+                  }
+                  collection={!isExternal(option) && isInitiative(option)}
+                  source={
+                    doiResults
+                      ? sourceLabel(
+                          isExternal(option) ? option.source : SOURCES.catalogue,
+                          language
+                        )
+                      : ""
+                  }
                 />
               )}
               PaperComponent={ResultsPaper}
