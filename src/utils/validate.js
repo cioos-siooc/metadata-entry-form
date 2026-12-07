@@ -4,6 +4,7 @@ import { getFunctions, httpsCallable } from "firebase/functions";
 import firebase from "../firebase"; // this is needed to make the test pass.
 import { hasResourceType, resourceTypeIncludes } from "./normalizeResourceType";
 import { eovs } from "../eovs";
+import { isoAssociationTypeCode } from "../isoCodeLists";
 
 export const validateEmail = (email) => !email || validator.isEmail(email);
 export const validateURL = (url) => !url || validator.isURL(url);
@@ -335,11 +336,12 @@ const validators = {
             work.title.fr &&
             work.authority &&
             work.code &&
-            work.association_type,
+            work.association_type &&
+            Object.hasOwn(isoAssociationTypeCode, work.association_type_iso),
         )),
     error: {
-      en: "Related works must contain a Title, Identifier, Identifier Type, and a Relation Type to be valid.",
-      fr: "Les ressources connexes doivent contenir un titre, un identifiant, un type d'identifiant et un type de relation pour être valides.",
+      en: "Related works must contain a Title, Identifier, Identifier Type, Relation Type, and ISO Association Type to be valid.",
+      fr: "Les ressources connexes doivent contenir un titre, un identifiant, un type d'identifiant, un type de relation et un type d'association ISO pour être valides.",
     },
   },
 
