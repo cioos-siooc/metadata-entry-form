@@ -13,8 +13,8 @@ export const CATALOGUE_URL = (
 ).replace(/\/+$/, "");
 export const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
 
-// A prefix wildcard on a shorter word matches far too much ("O*" matches every record).
-const MIN_PREFIX_LENGTH = 3;
+// A prefix wildcard on a 1-letter word matches far too much ("O*" matches every record).
+const MIN_PREFIX_LENGTH = 2;
 
 const SEARCH_ROWS = 10;
 

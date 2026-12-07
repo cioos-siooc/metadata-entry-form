@@ -21,9 +21,12 @@ describe("buildSearchQuery", () => {
     expect(buildSearchQuery("Endeavour Québe")).toBe(
       "title_en:(+Endeavour +(Québe OR quebe*)) OR title_fr:(+Endeavour +(Québe OR quebe*))"
     );
-    // No prefix for words under 3 letters ("O*" would match everything)
+    // No prefix for 1-letter words ("O*" would match everything); 2 letters get one
     expect(buildSearchQuery("Station O")).toBe(
       "title_en:(+Station +O) OR title_fr:(+Station +O)"
+    );
+    expect(buildSearchQuery("Station Oc")).toBe(
+      "title_en:(+Station +(Oc OR oc*)) OR title_fr:(+Station +(Oc OR oc*))"
     );
   });
 
