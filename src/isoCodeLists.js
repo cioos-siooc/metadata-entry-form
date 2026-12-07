@@ -538,6 +538,12 @@ export const metadataScopeCodes = {
   },
 };
 
+// DataCite relationType -> ISO 19115-3 DS_AssociationTypeCode (isoValue).
+// ISO codes are directional and have no inverses: revisionOf means
+// "A is a revision of B". Only types that state that direction map to
+// revisionOf (IsVersionOf, IsNewVersionOf, Obsoletes); their inverses
+// (HasVersion, PreviousVersionOf, IsObsoletedBy) fall back to crossReference.
+// The user can override the ISO value in the form (association_type_iso).
 export const associationTypeCode = {
   IsCitedBy: {
     title: { en: "Is Cited By", fr: "Est cité par" },
@@ -628,7 +634,7 @@ export const associationTypeCode = {
       en: "A has version B",
       fr: "A a la version B",
     },
-    isoValue: "revisionOf",
+    isoValue: "crossReference",
   },
   IsVersionOf: {
     title: { en: "Is Version Of", fr: "Est la version de" },
@@ -815,6 +821,60 @@ export const associationTypeCode = {
     isoValue: "revisionOf",
   },
 };
+
+// ISO 19115-3 DS_AssociationTypeCode values offered in the form. Limited to
+// the codes with a clear meaning for related works; the remaining ISO codes
+// (partOfSeamlessDatabase, stereoMate, collectiveTitle) are not offered.
+export const isoAssociationTypeCode = {
+  crossReference: {
+    title: { en: "Cross reference", fr: "Référence croisée" },
+    text: {
+      en: "Reference from one resource to another",
+      fr: "Référence d'une ressource à une autre",
+    },
+  },
+  largerWorkCitation: {
+    title: {
+      en: "Larger work citation",
+      fr: "Citation d'un ouvrage plus large",
+    },
+    text: {
+      en: "Reference to a master resource of which this one is a part",
+      fr: "Référence à une ressource principale dont celle-ci fait partie",
+    },
+  },
+  isComposedOf: {
+    title: { en: "Is composed of", fr: "Est composé de" },
+    text: {
+      en: "Reference to resources that are parts of this resource",
+      fr: "Référence aux ressources qui font partie de cette ressource",
+    },
+  },
+  series: {
+    title: { en: "Series", fr: "Série" },
+    text: {
+      en: "Associated through a common heritage, such as a production to a common product specification",
+      fr: "Associé par un héritage commun, comme une production selon une spécification de produit commune",
+    },
+  },
+  dependency: {
+    title: { en: "Dependency", fr: "Dépendance" },
+    text: {
+      en: "Associated through a dependency",
+      fr: "Associé par une dépendance",
+    },
+  },
+  revisionOf: {
+    title: { en: "Revision of", fr: "Révision de" },
+    text: {
+      en: "This resource is a revision of the associated resource",
+      fr: "Cette ressource est une révision de la ressource associée",
+    },
+  },
+};
+
+export const defaultIsoAssociationType = (dataciteType) =>
+  associationTypeCode[dataciteType]?.isoValue ?? "";
 
 export const initiativeTypeCode = {
   campaign: {
