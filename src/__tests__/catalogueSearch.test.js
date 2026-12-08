@@ -73,14 +73,14 @@ describe("resultToRelatedWork", () => {
     expect(work.catalogue_locked).toEqual(["title", "code"]);
   });
 
-  it("makes a collection an 'is part of' relation, with its title in both languages", () => {
+  it("defaults a collection to an editable 'is part of' relation, with its title in both languages", () => {
     const work = resultToRelatedWork(recordInitiative);
 
     expect(work.title.en).toBe("Bedford Basin Monitoring Program");
     expect(work.title.fr).toBe("Bedford Basin Monitoring Program");
     expect(work.initiative_type).toBe("collection");
     expect(work.association_type).toBe("IsPartOf");
-    expect(work.catalogue_locked).toContain("association_type");
+    expect(work.catalogue_locked).not.toContain("association_type");
   });
 });
 

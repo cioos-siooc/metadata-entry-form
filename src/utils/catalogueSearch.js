@@ -170,7 +170,7 @@ export function isInitiative(result) {
 
 // Fields of a related work filled from a catalogue search result.
 // The identifier is the record's DOI (type DOI), else its catalogue page (type left for
-// the user). The user picks the relation type, except for collections.
+// the user). The user picks the relation type; for collections it starts as "is part of".
 //
 // catalogue_locked lists the fields that came from the catalogue; the form shows them
 // read-only until the user clears the pick. It is saved with the related work so the
@@ -191,7 +191,8 @@ export function resultToRelatedWork(result) {
     // util/collections.py) lists this record as a member of the collection only when
     // the related work has initiative_type "collection" (written to the ISO XML as
     // DS_InitiativeTypeCode) and its title matches the collection's title exactly.
-    // That is why the title and the "is part of" relation are locked.
+    // That is why the title is locked. The relation is only a default: "is part of"
+    // fits a dataset in a collection, but the user can change it.
     fields.title = {
       ...fields.title,
       // A collection with one title language gets it in both fields
@@ -201,7 +202,6 @@ export function resultToRelatedWork(result) {
     fields.initiative_type = "collection";
     fields.association_type = "IsPartOf";
     fields.association_type_iso = associationTypeToIso.IsPartOf;
-    fields.catalogue_locked = [...fields.catalogue_locked, "association_type"];
   }
   return fields;
 }
