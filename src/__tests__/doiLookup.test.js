@@ -40,8 +40,8 @@ describe("assignTitles", () => {
           { title: "A", lang: "eng" },
           { title: "B", lang: "fr", type: "TranslatedTitle" },
         ],
-        null
-      )
+        null,
+      ),
     ).toEqual({ en: "A", fr: "B" });
     expect(assignTitles([{ title: "Titre" }], "fra")).toEqual({
       en: "",
@@ -55,7 +55,7 @@ describe("assignTitles", () => {
 
   it("prefers tagged alternative titles over an untagged main title", () => {
     const titles = dataciteAlternativeTitles.data.attributes.titles.map(
-      ({ title, lang, titleType }) => ({ title, lang, type: titleType })
+      ({ title, lang, titleType }) => ({ title, lang, type: titleType }),
     );
 
     expect(assignTitles(titles, null)).toEqual({
@@ -73,12 +73,12 @@ describe("lookupDoi", () => {
   });
   // The catalogue answers with these records; DataCite with this body, or 404
   const fakeFetch = (catalogue, datacite) =>
-    jest.fn((url) =>
+    vi.fn((url) =>
       Promise.resolve(
         url.startsWith(SEARCH_ENDPOINT)
           ? response(200, { result: { results: catalogue } })
-          : response(datacite ? 200 : 404, datacite)
-      )
+          : response(datacite ? 200 : 404, datacite),
+      ),
     );
 
   it("returns the catalogue record without asking DataCite", async () => {
@@ -86,7 +86,7 @@ describe("lookupDoi", () => {
 
     const hit = await lookupDoi(
       "10.34943/a6b1963d-034d-4ea3-9615-8063920b743c",
-      { fetchFn }
+      { fetchFn },
     );
 
     expect(hit).toEqual({ source: SOURCES.catalogue, record: recordWithDoi });
@@ -120,18 +120,18 @@ describe("lookupDoi", () => {
 
   it("returns null when neither source has the DOI, and fails on other DataCite errors", async () => {
     expect(
-      await lookupDoi("10.9999/none", { fetchFn: fakeFetch([]) })
+      await lookupDoi("10.9999/none", { fetchFn: fakeFetch([]) }),
     ).toBeNull();
 
-    const failing = jest.fn((url) =>
+    const failing = vi.fn((url) =>
       Promise.resolve(
         url.startsWith(SEARCH_ENDPOINT)
           ? response(200, { result: { results: [] } })
-          : response(503, {})
-      )
+          : response(503, {}),
+      ),
     );
     await expect(
-      lookupDoi("10.9999/none", { fetchFn: failing })
+      lookupDoi("10.9999/none", { fetchFn: failing }),
     ).rejects.toThrow("503");
   });
 });

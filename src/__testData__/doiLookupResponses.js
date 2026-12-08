@@ -51,8 +51,16 @@ export const dataciteAlternativeTitles = {
       doi: "10.5281/zenodo.24633201",
       titles: [
         { title: "Πολική Εσπερήωση" },
-        { titleType: "AlternativeTitle", lang: "eng", title: "Polar Esperiosis" },
-        { titleType: "AlternativeTitle", lang: "fra", title: "Espériose polaire" },
+        {
+          titleType: "AlternativeTitle",
+          lang: "eng",
+          title: "Polar Esperiosis",
+        },
+        {
+          titleType: "AlternativeTitle",
+          lang: "fra",
+          title: "Espériose polaire",
+        },
       ],
       language: null,
       publisher: "Zenodo",

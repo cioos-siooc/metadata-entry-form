@@ -4,12 +4,12 @@
 import associationTypeToIso from "../associationTypeMapping";
 import { parseDoi, toDoiUrl } from "./doi";
 
-// National CIOOS catalogue (CKAN). Set REACT_APP_CATALOGUE_URL to use another catalogue
+// National CIOOS catalogue (CKAN). Set VITE_CATALOGUE_URL to use another catalogue
 // (e.g. a test one). Deployments don't set it, so the national catalogue is the default.
-// Like every REACT_APP_ variable, it is read when the app is built or the dev server starts.
+// Like every VITE_ variable, it is read when the app is built or the dev server starts.
 const DEFAULT_CATALOGUE_URL = "https://catalogue.cioos.ca";
 export const CATALOGUE_URL = (
-  process.env.REACT_APP_CATALOGUE_URL || DEFAULT_CATALOGUE_URL
+  import.meta.env.VITE_CATALOGUE_URL || DEFAULT_CATALOGUE_URL
 ).replace(/\/+$/, "");
 export const SEARCH_ENDPOINT = `${CATALOGUE_URL}/api/3/action/package_search`;
 
@@ -93,7 +93,7 @@ export function catalogueSearchPageUrl(text, language) {
 export async function searchCatalogue(text, { signal, fetchFn = fetch } = {}) {
   const response = await fetchFn(
     `${SEARCH_ENDPOINT}?${buildSearchParams(text)}`,
-    { signal }
+    { signal },
   );
   if (!response.ok) {
     throw new Error(`Catalogue search failed: HTTP ${response.status}`);
@@ -233,7 +233,9 @@ export function unlockRelatedWork(relatedWork) {
 
 // Group names of the record's responsible organizations, e.g. "resorg_hakai-institute"
 function getResponsibleOrganizations(result) {
-  return Array.isArray(result.org_groups) ? result.org_groups.filter(Boolean) : [];
+  return Array.isArray(result.org_groups)
+    ? result.org_groups.filter(Boolean)
+    : [];
 }
 
 // Display name from the catalogue's list; otherwise the name tidied up
@@ -253,7 +255,7 @@ const MAX_ORGANIZATIONS_SHOWN = 2;
 // "A · B +2" for a result row
 export function getOrganizationNames(result, labels) {
   const names = getResponsibleOrganizations(result).map((name) =>
-    organizationLabel(name, labels)
+    organizationLabel(name, labels),
   );
   const shown = names.slice(0, MAX_ORGANIZATIONS_SHOWN).join(" · ");
   const more = names.length - MAX_ORGANIZATIONS_SHOWN;
@@ -286,7 +288,7 @@ export function fetchOrganizationLabels({ fetchFn = fetch } = {}) {
           items.map(({ name, display_name: displayName }) => [
             name,
             displayName,
-          ])
+          ]),
         );
       })
       .catch((error) => {

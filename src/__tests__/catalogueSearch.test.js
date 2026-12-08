@@ -19,21 +19,21 @@ import {
 describe("buildSearchQuery", () => {
   it("requires every word in a title and matches the last word as typed or as a prefix", () => {
     expect(buildSearchQuery("Endeavour Québe")).toBe(
-      "title_en:(+Endeavour +(Québe OR quebe*)) OR title_fr:(+Endeavour +(Québe OR quebe*))"
+      "title_en:(+Endeavour +(Québe OR quebe*)) OR title_fr:(+Endeavour +(Québe OR quebe*))",
     );
     // No prefix for 1-letter words ("O*" would match everything); 2 letters get one
     expect(buildSearchQuery("Station O")).toBe(
-      "title_en:(+Station +O) OR title_fr:(+Station +O)"
+      "title_en:(+Station +O) OR title_fr:(+Station +O)",
     );
     expect(buildSearchQuery("Station Oc")).toBe(
-      "title_en:(+Station +(Oc OR oc*)) OR title_fr:(+Station +(Oc OR oc*))"
+      "title_en:(+Station +(Oc OR oc*)) OR title_fr:(+Station +(Oc OR oc*))",
     );
   });
 
   it("never sends Solr syntax from the user's text", () => {
     // Special characters become spaces; AND/OR/NOT are searched as words
     expect(buildSearchQuery('title:"x" AND (y)')).toBe(
-      "title_en:(+title +x +and +y) OR title_fr:(+title +x +and +y)"
+      "title_en:(+title +x +and +y) OR title_fr:(+title +x +and +y)",
     );
     expect(buildSearchQuery(" :() ")).toBe("");
   });
@@ -67,7 +67,7 @@ describe("resultToRelatedWork", () => {
     const work = resultToRelatedWork(recordWithoutIdentifier);
 
     expect(work.code).toBe(
-      `${CATALOGUE_URL}/dataset/${recordWithoutIdentifier.name}`
+      `${CATALOGUE_URL}/dataset/${recordWithoutIdentifier.name}`,
     );
     expect(work.authority).toBe("");
     expect(work.catalogue_locked).toEqual(["title", "code"]);
@@ -109,13 +109,13 @@ it("getOrganizationNames uses the catalogue's names, else tidied group names, at
   };
 
   expect(getOrganizationNames(result, labels)).toBe(
-    "Hakai Institute · Ocean Tracking Network +2"
+    "Hakai Institute · Ocean Tracking Network +2",
   );
 });
 
 it("fetchOrganizationLabels fetches once per session, and retries after a failure", async () => {
   resetOrganizationLabels();
-  const fetchFn = jest
+  const fetchFn = vi
     .fn()
     .mockResolvedValueOnce({ ok: false, status: 500 })
     .mockResolvedValue({

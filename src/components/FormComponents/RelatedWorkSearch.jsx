@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Autocomplete,
   Button,
   Chip,
   Grid,
@@ -9,11 +10,11 @@ import {
   TextField,
   Tooltip,
   Typography,
-} from "@material-ui/core";
-import { makeStyles, useTheme } from "@material-ui/core/styles";
-import { Clear, OpenInNew, Search } from "@material-ui/icons";
-import Autocomplete from "@material-ui/lab/Autocomplete";
+} from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import { Clear, OpenInNew, Search } from "@mui/icons-material";
 import { useParams } from "react-router-dom";
+import { makeStyles } from "../../tss-cache";
 import { useDebounce } from "use-debounce";
 import { En, Fr, I18n } from "../I18n";
 import { QuestionText } from "./QuestionStyles";
@@ -72,7 +73,7 @@ const SEARCH_MESSAGES = {
 // The dropdown row standing in for results when nothing was found. It can't be picked.
 const isNotFoundRow = (option) => Boolean(option && option.notFound);
 
-const useStyles = makeStyles({
+const useStyles = makeStyles()({
   // MUI fades disabled rows; the "not found" row is disabled only so it can't be
   // picked, so keep it readable, on the light CIOOS grey used for locked fields
   option: {
@@ -98,7 +99,7 @@ const SearchResultRow = ({ title, organizations, collection, source }) => (
     <div style={{ flex: 1, minWidth: 0 }}>
       <Typography variant="body1">{title}</Typography>
       {(source || organizations) && (
-        <Typography variant="body2" color="textSecondary" noWrap>
+        <Typography variant="body2" color="text.secondary" noWrap>
           {[source, organizations].filter(Boolean).join(" · ")}
         </Typography>
       )}
@@ -133,7 +134,7 @@ const SelectedRecordCard = ({
         <Typography variant="body1">{title}</Typography>
         <Typography
           variant="body2"
-          color="textSecondary"
+          color="text.secondary"
           noWrap
           title={identifier}
         >
@@ -180,7 +181,7 @@ const RelatedWorkSearch = ({
   disabled,
 }) => {
   const { language } = useParams();
-  const classes = useStyles();
+  const { classes } = useStyles();
   const [inputValue, setInputValue] = useState("");
   const [debouncedInput] = useDebounce(inputValue, 500);
   const [options, setOptions] = useState([]);
@@ -272,7 +273,7 @@ const RelatedWorkSearch = ({
     setInputValue("");
     setOptions([]);
     onSelect(
-      isExternal(record) ? record.relatedWork : resultToRelatedWork(record)
+      isExternal(record) ? record.relatedWork : resultToRelatedWork(record),
     );
   }
 
@@ -296,7 +297,7 @@ const RelatedWorkSearch = ({
       data-testid="catalogue-search"
     >
       <Grid container direction="column" spacing={2}>
-        <Grid item xs>
+        <Grid>
           <QuestionText>
             <I18n>
               <En>Search the CIOOS catalogue</En>
@@ -304,7 +305,7 @@ const RelatedWorkSearch = ({
             </I18n>
           </QuestionText>
         </Grid>
-        <Grid item xs>
+        <Grid>
           {selected ? (
             <SelectedRecordCard
               title={titleIn(resource.title, language)}
@@ -323,7 +324,9 @@ const RelatedWorkSearch = ({
                 getOptionDisabled={isNotFoundRow}
                 // The list's own top and bottom padding would leave white bands
                 // around the grey "not found" row
-                ListboxProps={notFound ? { style: { padding: 0 } } : undefined}
+                slotProps={
+                  notFound ? { listbox: { style: { padding: 0 } } } : undefined
+                }
                 loading={loading}
                 // The catalogue already filtered the results
                 filterOptions={(x) => x}
@@ -333,40 +336,42 @@ const RelatedWorkSearch = ({
                     ? ""
                     : optionTitle(option, language);
                 }}
-                renderOption={(option) =>
-                  isNotFoundRow(option) ? (
-                    <Typography
-                      variant="body2"
-                      color="textSecondary"
-                      data-testid="search-not-found"
-                    >
-                      <I18n
-                        en={SEARCH_MESSAGES[option.notFound].en}
-                        fr={SEARCH_MESSAGES[option.notFound].fr}
+                renderOption={({ key, ...optionProps }, option) => (
+                  <li key={key} {...optionProps}>
+                    {isNotFoundRow(option) ? (
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        data-testid="search-not-found"
+                      >
+                        <I18n
+                          en={SEARCH_MESSAGES[option.notFound].en}
+                          fr={SEARCH_MESSAGES[option.notFound].fr}
+                        />
+                      </Typography>
+                    ) : (
+                      <SearchResultRow
+                        title={optionTitle(option, language)}
+                        organizations={
+                          isExternal(option)
+                            ? ""
+                            : getOrganizationNames(option, organizationLabels)
+                        }
+                        collection={!isExternal(option) && isInitiative(option)}
+                        source={
+                          doiResults
+                            ? sourceLabel(
+                                isExternal(option)
+                                  ? option.source
+                                  : SOURCES.catalogue,
+                                language,
+                              )
+                            : ""
+                        }
                       />
-                    </Typography>
-                  ) : (
-                    <SearchResultRow
-                      title={optionTitle(option, language)}
-                      organizations={
-                        isExternal(option)
-                          ? ""
-                          : getOrganizationNames(option, organizationLabels)
-                      }
-                      collection={!isExternal(option) && isInitiative(option)}
-                      source={
-                        doiResults
-                          ? sourceLabel(
-                              isExternal(option)
-                                ? option.source
-                                : SOURCES.catalogue,
-                              language
-                            )
-                          : ""
-                      }
-                    />
-                  )
-                }
+                    )}
+                  </li>
+                )}
                 inputValue={inputValue}
                 // The box only searches; a pick is shown as the selected card
                 value={null}
@@ -380,9 +385,9 @@ const RelatedWorkSearch = ({
                 }}
                 renderInput={(params) => (
                   <TextField
-                    // eslint-disable-next-line react/jsx-props-no-spreading
+                     
                     {...params}
-                    // eslint-disable-next-line jsx-a11y/no-autofocus
+                     
                     autoFocus={focusSearch}
                     placeholder={
                       language === "fr"
@@ -390,26 +395,29 @@ const RelatedWorkSearch = ({
                         : "e.g. Bedford Basin"
                     }
                     variant="outlined"
-                    InputProps={{
-                      ...params.InputProps,
-                      // Forwarded to the <input>; it has no visible label, so it is
-                      // named for screen readers (keeps Autocomplete's own input props)
-                      inputProps: {
-                        ...params.inputProps,
+                    slotProps={{
+                      ...params.slotProps,
+                      // The <input> has no visible label, so it is named for screen
+                      // readers (keeps Autocomplete's own input props)
+                      htmlInput: {
+                        ...params.slotProps.htmlInput,
                         "aria-label":
                           language === "fr"
                             ? "Rechercher dans le catalogue du SIOOC"
                             : "Search the CIOOS catalogue",
                       },
-                      // Search icon so the field reads as a search box
-                      startAdornment: (
-                        <>
-                          <InputAdornment position="start">
-                            <Search color="action" />
-                          </InputAdornment>
-                          {params.InputProps.startAdornment}
-                        </>
-                      ),
+                      input: {
+                        ...params.slotProps.input,
+                        // Search icon so the field reads as a search box
+                        startAdornment: (
+                          <>
+                            <InputAdornment position="start">
+                              <Search color="action" />
+                            </InputAdornment>
+                            {params.slotProps.input.startAdornment}
+                          </>
+                        ),
+                      },
                     }}
                   />
                 )}
@@ -431,10 +439,10 @@ const RelatedWorkSearch = ({
             </>
           )}
         </Grid>
-        <Grid item xs>
+        <Grid>
           {/* For browsing beyond the results above: opens the catalogue's own search,
               with the text typed so far, in a new tab */}
-          <Typography variant="body2" color="textSecondary">
+          <Typography variant="body2" color="text.secondary">
             <I18n
               en="Can't find it? Explore more datasets in the "
               fr="Vous ne le trouvez pas? Explorez d'autres jeux de données dans le "
@@ -467,7 +475,7 @@ const RelatedWorkSearch = ({
           </Typography>
         </Grid>
         {onManual && (
-          <Grid item xs>
+          <Grid>
             <Button
               color="primary"
               size="small"

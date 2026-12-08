@@ -10,11 +10,11 @@ import {
 } from "./catalogueSearch";
 import { parseDoi, toDoiUrl } from "./doi";
 
-// DataCite REST API (public reads, no account needed). Set REACT_APP_DATACITE_API_URL to
+// DataCite REST API (public reads, no account needed). Set VITE_DATACITE_API_URL to
 // use another instance, e.g. the test server https://api.test.datacite.org.
 const DEFAULT_DATACITE_API_URL = "https://api.datacite.org";
 export const DATACITE_API_URL = (
-  process.env.REACT_APP_DATACITE_API_URL || DEFAULT_DATACITE_API_URL
+  import.meta.env.VITE_DATACITE_API_URL || DEFAULT_DATACITE_API_URL
 ).replace(/\/+$/, "");
 const DATACITE_DOIS_ENDPOINT = `${DATACITE_API_URL}/dois`;
 
@@ -42,9 +42,7 @@ async function findInCatalogue(doi, { signal, fetchFn }) {
   const { result } = await response.json();
   return (
     result.results.find((record) =>
-      getCitationIdentifiers(record).some(
-        ({ code }) => parseDoi(code) === doi
-      )
+      getCitationIdentifiers(record).some(({ code }) => parseDoi(code) === doi),
     ) || null
   );
 }
@@ -68,9 +66,7 @@ export function assignTitles(titles, recordLanguage) {
   const fill = (lang, text) => {
     if (lang && !fields[lang] && text) fields[lang] = text.trim();
   };
-  const main = titles.filter(
-    ({ type }) => !type || type === "TranslatedTitle"
-  );
+  const main = titles.filter(({ type }) => !type || type === "TranslatedTitle");
   main.forEach(({ title, lang }) => fill(toFormLanguage(lang), title));
   titles
     .filter(({ type }) => type === "AlternativeTitle")
@@ -110,7 +106,10 @@ async function fetchJsonOrNull(url, { signal, fetchFn }) {
 }
 
 async function findInDataCite(doi, options) {
-  const json = await fetchJsonOrNull(`${DATACITE_DOIS_ENDPOINT}/${encodeURI(doi)}`, options);
+  const json = await fetchJsonOrNull(
+    `${DATACITE_DOIS_ENDPOINT}/${encodeURI(doi)}`,
+    options,
+  );
   if (!json) return null;
   const { titles = [], language } = json.data.attributes;
   const tagged = titles.map(({ title, lang, titleType }) => ({
@@ -121,7 +120,7 @@ async function findInDataCite(doi, options) {
   return externalRelatedWork(
     doi,
     SOURCES.datacite,
-    assignTitles(tagged, language)
+    assignTitles(tagged, language),
   );
 }
 
@@ -134,5 +133,7 @@ export async function lookupDoi(doi, { signal, fetchFn = fetch } = {}) {
   if (record) return { source: SOURCES.catalogue, record };
 
   const fromDataCite = await findInDataCite(doi, options);
-  return fromDataCite ? { source: SOURCES.datacite, relatedWork: fromDataCite } : null;
+  return fromDataCite
+    ? { source: SOURCES.datacite, relatedWork: fromDataCite }
+    : null;
 }
