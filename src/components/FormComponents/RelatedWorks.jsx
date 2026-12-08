@@ -16,7 +16,6 @@ import {
   Button,
   Grid,
   Paper,
-  TextField,
   List,
   ListItem,
   ListItemText,
@@ -25,19 +24,13 @@ import {
   Typography,
   Tooltip,
 } from "@mui/material";
-import validator from "validator";
 import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
-import { associationTypeCode, identifierType } from "../../isoCodeLists";
 
-import BilingualTextInput from "./BilingualTextInput";
-import RequiredMark from "./RequiredMark";
-import SelectInput from "./SelectInput";
+import RelatedWorkForm from "./RelatedWorkForm";
+import RelatedWorkSearch from "./RelatedWorkSearch";
 import { deepCopy, deepEquals } from "../../utils/misc";
-import { QuestionText, SupplementalText } from "./QuestionStyles";
-import associationTypeToIso from "../../associationTypeMapping";
-
-const validateURL = (url) => !url || validator.isURL(url);
+import { unlockRelatedWork } from "../../utils/catalogueSearch";
 
 const RelatedWorks = ({ updateResources, resources, disabled }) => {
   const getItemId = useStableItemIds("relatedwork");
@@ -50,6 +43,10 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   };
   const { language } = useParams();
   const [activeResource, setActiveResource] = useState(0);
+  // Index of a just-added resource whose form is still hidden: only the search shows
+  // until the user picks a result or clicks "Enter manually" (UI state only, never saved).
+  // Any other list action clears it, so existing resources always show the form.
+  const [hiddenFormIndex, setHiddenFormIndex] = useState(null);
   const [currentResources, setCurrentResources] = useState(resources);
   const resourceStep = resources.length > 0 && resources[activeResource];
 
@@ -60,6 +57,7 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   //  removedIndex is dragStart
   //  addedIndex is dragEnd
   const onDrop = ({ removedIndex, addedIndex }) => {
+    setHiddenFormIndex(null);
     if (removedIndex === activeResource) setActiveResource(addedIndex);
     else if (addedIndex <= activeResource && removedIndex > activeResource)
       setActiveResource(activeResource + 1);
@@ -75,16 +73,24 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   function addResource() {
     updateResources(resources.concat(deepCopy(emptyResource)));
     setActiveResource(resources.length);
+    setHiddenFormIndex(resources.length);
+  }
+
+  function selectResource(i) {
+    setActiveResource(i);
+    setHiddenFormIndex(null);
   }
 
   // removes the resource section from the list at index i
   function removeResource(i) {
+    setHiddenFormIndex(null);
     updateResources(resources.filter((e, index) => index !== i));
     if (resources.length) setActiveResource(resources.length - 2);
   }
 
   function duplicateResource(i) {
-    const duplicatedResource = deepCopy(resources[i]);
+    // The copy's title changes, so it is no longer the catalogue record: unlocked
+    const duplicatedResource = unlockRelatedWork(deepCopy(resources[i]));
     if (duplicatedResource.title?.en) {
       duplicatedResource.title.en += " (Copy)";
     }
@@ -94,49 +100,30 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
     updateResources(resources.concat(duplicatedResource));
   }
 
-  function handleResourceChange(key) {
-    return (e) => {
-      const newValue = [...resources];
-      newValue[activeResource][key] = e.target.value;
-      updateResources(newValue);
-    };
+  function updateActiveResource(updatedResource) {
+    const newValue = [...resources];
+    newValue[activeResource] = updatedResource;
+    updateResources(newValue);
   }
 
-  function handleAssociationTypeChange() {
-    return (e) => {
-      const newValue = [...resources];
-      newValue[activeResource].association_type_iso =
-        associationTypeToIso[e.target.value];
-      newValue[activeResource].association_type = e.target.value;
-      updateResources(newValue);
-    };
+  // A pick replaces the catalogue-provided fields of the active resource. The old
+  // identifier type no longer matches the new identifier, so it is cleared; the
+  // relation type is the user's choice and is kept (a collection sets its own).
+  // Locks and collection membership from an earlier pick are replaced too.
+  function applySearchResult(fields) {
+    updateActiveResource({
+      ...unlockRelatedWork(resourceStep),
+      authority: "",
+      ...fields,
+    });
+    setHiddenFormIndex(null);
   }
 
-  function urlIsValid(url) {
-    return !url || validateURL(url);
+  // Clearing the pick makes every field editable again; the values stay
+  function unlockActiveResource() {
+    updateActiveResource(unlockRelatedWork(resourceStep));
   }
 
-  function handleIdentifierChange(key) {
-    return (e) => {
-      const newValue = [...resources];
-      newValue[activeResource][key] = e.target.value;
-
-      const s = newValue[activeResource].code;
-      switch (true) {
-        case urlIsValid(newValue[activeResource].code) &&
-          /^http.?:\/\/doi\.org\//i.test(s):
-          newValue[activeResource].authority = "DOI";
-          break;
-        case urlIsValid(newValue[activeResource].code):
-          newValue[activeResource].authority = "URL";
-          break;
-        default:
-          newValue[activeResource].authority = "";
-          break;
-      }
-      updateResources(newValue);
-    };
-  }
   return (
     <Paper variant="outlined" style={{ padding: 10 }}>
       <Grid container direction="row" spacing={1}>
@@ -155,7 +142,7 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
                       return (
                         <SortableItem key={resourceId} id={resourceId}>
                           <ListItem
-                            onClick={() => setActiveResource(idx)}
+                            onClick={() => selectResource(idx)}
                             sx={{ cursor: "pointer" }}
                           >
                             <ListItemText
@@ -252,172 +239,32 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
         </Grid>
         <Grid size="grow">
           {resourceStep && (
-            <Paper variant="outlined" style={{ padding: 10 }}>
-              <Grid container direction="column" spacing={3}>
-                <Grid>
-                  <QuestionText>
-                    <I18n>
-                      <En>Enter the title of the related resource</En>
-                      <Fr>Entrez le titre de la ressource connexe</Fr>
-                    </I18n>
-                    <RequiredMark
-                      passes={resourceStep.title?.en || resourceStep.title?.fr}
-                    />
-                  </QuestionText>{" "}
-                  <BilingualTextInput
-                    name="title"
-                    label={<I18n en="Title" fr="Titre" />}
-                    value={resourceStep.title}
-                    onChange={handleResourceChange("title")}
-                    disabled={disabled}
-                    fullWidth
-                  />
-                </Grid>
-                <Grid>
-                  <QuestionText>
-                    <I18n>
-                      <En>Enter the identifier for the related resource</En>
-                      <Fr>Saisissez l'identifiant de la ressource connexe</Fr>
-                    </I18n>
-
-                    <RequiredMark passes={resourceStep.code} />
-                    <SupplementalText>
-                      <I18n>
-                        <En>
-                          <p>
-                            The identifier may be to a resource, or metadata
-                            record on another repository or another record
-                            within CIOOS. A DOI or full URL are preferred.
-                          </p>
-                        </En>
-                        <Fr>
-                          <p>
-                            L'identifiant peut renvoyer vers une ressource ou un
-                            enregistrement de métadonnées sur un autre dépôt de
-                            données ou vers un autre enregistrement dans le
-                            SIOOC. Un DOI ou une URL complète sont préférés.
-                          </p>
-                        </Fr>
-                      </I18n>
-                    </SupplementalText>
-                  </QuestionText>
-                  <TextField
-                    label={<I18n en="Identifier" fr="identifiant" />}
-                    value={resourceStep.code}
-                    onChange={handleIdentifierChange("code")}
-                    fullWidth
-                    disabled={disabled}
-                  />
-                </Grid>
-                <Grid>
-                  <QuestionText>
-                    <I18n>
-                      <En>Enter the identifier type</En>
-                      <Fr>Entrez le type d'identifiant</Fr>
-                    </I18n>
-                    <RequiredMark passes={resourceStep.authority} />
-                  </QuestionText>
-
-                  <SelectInput
-                    value={resourceStep.authority}
-                    onChange={handleResourceChange("authority")}
-                    options={identifierType}
-                    optionLabels={identifierType}
-                    disabled={disabled}
-                    label={
-                      <I18n en="Identifier Type" fr="Type d'identifiant" />
-                    }
-                    fullWidth={false}
-                  />
-                </Grid>
-                <Grid>
-                  <QuestionText>
-                    <I18n>
-                      <En>What is the relation type?</En>
-                      <Fr>Quel est le type de relation?</Fr>
-                    </I18n>
-                    <RequiredMark passes={resourceStep.association_type} />
-                    <SupplementalText>
-                      <I18n>
-                        <En>
-                          <p>
-                            Specify the relationship from (A) the primary
-                            resource; to (B) the related resource. For example:
-                          </p>
-                          <ul>
-                            <li>
-                              Use 'Is New Version Of' to indicate the primary
-                              resource described in this metadata record (A) is
-                              a new version of (B) the related resource.
-                            </li>
-                            <li>
-                              Use 'Is Part of' to indicate the primary resource
-                              (A) is a subset of (B) the related larger
-                              resource.
-                            </li>
-                            <li>
-                              Use 'Has Part' to indicate the primary resource
-                              (A) is the larger work that includes (B) the
-                              related resource.
-                            </li>
-                            <li>Use 'Cites' to indicate that (A) cites (B).</li>
-                            <li>
-                              Use 'Is Cited by to indicate that (B) cites (A)
-                            </li>
-                          </ul>
-                        </En>
-                        <Fr>
-                          <p>
-                            Spécifiez la relation entre la ressource principale
-                            (A) et la ressource connexe (B). Par exemple :
-                          </p>
-                          <ul>
-                            «»
-                            <li>
-                              Utilisez « Est une nouvelle version de » pour
-                              indiquer que la ressource principale (A) décrite
-                              dans cet enregistrement de métadonnées est une
-                              nouvelle version de la ressource connexe (B).
-                            </li>
-                            <li>
-                              Utilisez « Fait partie de » pour indiquer que la
-                              ressource principale (A) est un sous-ensemble de
-                              la ressource connexe (B) plus large.
-                            </li>
-                            <li>
-                              Utilisez « A une partie » pour indiquer que la
-                              ressource principale (A) est plus large qui
-                              comprend la ressource connexe (B).
-                            </li>
-                            <li>
-                              Utilisez « Cite » pour indiquer que (A) cite (B).
-                            </li>
-                            <li>
-                              Utilisez « Est cité par » pour indiquer que (B)
-                              cite (A)
-                            </li>
-                          </ul>
-                        </Fr>
-                      </I18n>
-                    </SupplementalText>
-                  </QuestionText>
-                  <SelectInput
-                    value={resourceStep.association_type}
-                    onChange={handleAssociationTypeChange()}
-                    options={Object.keys(associationTypeCode)}
-                    optionLabels={Object.values(associationTypeCode).map(
-                      ({ title }) => title[language],
-                    )}
-                    optionTooltips={Object.values(associationTypeCode).map(
-                      ({ text }) => text[language],
-                    )}
-                    disabled={disabled}
-                    label={<I18n en="Relation Type" fr="Type de relation" />}
-                    fullWidth={false}
-                  />
-                </Grid>
+            <Grid container direction="column" spacing={2}>
+              <Grid>
+                <RelatedWorkSearch
+                  // A fresh, empty search box for each resource
+                  key={activeResource}
+                  resource={resourceStep}
+                  onSelect={(fields) => applySearchResult(fields)}
+                  onUnlock={() => unlockActiveResource()}
+                  onManual={
+                    hiddenFormIndex === activeResource
+                      ? () => setHiddenFormIndex(null)
+                      : undefined
+                  }
+                  disabled={disabled}
+                />
               </Grid>
-            </Paper>
+              {hiddenFormIndex !== activeResource && (
+                <Grid>
+                  <RelatedWorkForm
+                    resource={resourceStep}
+                    onChange={(updated) => updateActiveResource(updated)}
+                    disabled={disabled}
+                  />
+                </Grid>
+              )}
+            </Grid>
           )}
         </Grid>
       </Grid>
