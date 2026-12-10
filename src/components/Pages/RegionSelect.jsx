@@ -41,33 +41,50 @@ export default function RegionSelect() {
   const t = (en, fr) => (language === "fr" ? fr : en);
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: "auto", px: { xs: 0, md: 2 } }}>
+    <Box
+      sx={{
+        maxWidth: 1200,
+        mx: "auto",
+        px: { xs: 0, md: 2 },
+        py: { xs: 3, md: 4 },
+      }}
+    >
       <Helmet>
+        <html lang={language} />
         <title>{title[language]}</title>
       </Helmet>
+
+      {/* What this page is for: first-time visitors land here with no
+          context, so say what to pick and why before the cards. */}
+      <Box sx={{ mb: { xs: 3, md: 4 }, textAlign: "center" }}>
+        <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
+          {t("Choose a region", "Choisissez une région")}
+        </Typography>
+        <Typography color="text.secondary">
+          {t(
+            "Select the regional association or organization you are working with to submit your datasets.",
+            "Sélectionnez l'association régionale ou l'organisation avec laquelle vous travaillez pour soumettre vos jeux de données.",
+          )}
+        </Typography>
+      </Box>
 
       <Stack spacing={6}>
         {raRegions.length > 0 && (
           <Box>
-            <Stack spacing={1} sx={{ mb: 3 }}>
-              <Typography
-                variant="overline"
-                sx={{
-                  color: "primary.main",
-                  fontWeight: 700,
-                  letterSpacing: "0.12em",
-                }}
-              >
-                {t("Regional Associations", "Associations régionales")}
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 600 }}>
+            <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
+              <Typography variant="h5" component="h2" sx={{ fontWeight: 600 }}>
                 {t(
                   "CIOOS Regional Associations",
                   "Associations régionales du SIOOC",
                 )}
               </Typography>
             </Stack>
-            <Grid container spacing={3} alignItems="stretch">
+            <Grid
+              container
+              spacing={{ xs: 2, sm: 3 }}
+              alignItems="stretch"
+              justifyContent="center"
+            >
               {raRegions.map(({ code, info }) => (
                 <Grid key={code} size={{ xs: 12, sm: 6, md: 4 }}>
                   <RegionCard
@@ -84,25 +101,20 @@ export default function RegionSelect() {
         {otherOrganizations.length > 0 && (
           <Box>
             <Divider sx={{ mb: 4 }} />
-            <Stack spacing={1} sx={{ mb: 3 }}>
-              <Typography
-                variant="overline"
-                sx={{
-                  color: "text.secondary",
-                  fontWeight: 700,
-                  letterSpacing: "0.12em",
-                }}
-              >
-                {t("Affiliated Organizations", "Organisations affiliées")}
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 600 }}>
+            <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
+              <Typography variant="h5" component="h2" sx={{ fontWeight: 600 }}>
                 {t(
                   "Collaborating organizations",
                   "Organisations collaboratrices",
                 )}
               </Typography>
             </Stack>
-            <Grid container spacing={3} alignItems="stretch">
+            <Grid
+              container
+              spacing={{ xs: 2, sm: 3 }}
+              alignItems="stretch"
+              justifyContent="center"
+            >
               {otherOrganizations.map(({ code, info }) => (
                 <Grid key={code} size={{ xs: 12, sm: 6, md: 4 }}>
                   <RegionCard
