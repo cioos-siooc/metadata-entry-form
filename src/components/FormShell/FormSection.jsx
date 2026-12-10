@@ -11,8 +11,8 @@ import {
 import {
   ExpandLess,
   ExpandMore,
-  CheckCircleOutline,
-  ErrorOutline,
+  CheckCircleOutlineOutlined,
+  ErrorOutlineOutlined,
 } from "@mui/icons-material";
 import { useParams } from "react-router-dom";
 import RequiredMark from "../FormComponents/RequiredMark";
@@ -95,7 +95,7 @@ export default function FormSection({
                   {required && <RequiredMark />}
                 </Typography>
                 {complete && !hasError && (
-                  <CheckCircleOutline
+                  <CheckCircleOutlineOutlined
                     fontSize="small"
                     sx={{ color: "success.main" }}
                   />
@@ -103,7 +103,7 @@ export default function FormSection({
                 {hasError && (
                   <Chip
                     size="small"
-                    icon={<ErrorOutline sx={{ fontSize: 14 }} />}
+                    icon={<ErrorOutlineOutlined sx={{ fontSize: 14 }} />}
                     label={errorCount}
                     sx={{
                       bgcolor: "error.main",

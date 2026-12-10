@@ -55,14 +55,20 @@ export default function SavedItemSelect({
         <TextField
           {...params}
           placeholder={ariaLabel}
-          inputProps={{ ...params.inputProps, "aria-label": ariaLabel }}
-          InputProps={{
-            ...params.InputProps,
-            startAdornment: (
-              <InputAdornment position="start" sx={{ ml: 0.5 }}>
-                <Search fontSize="small" sx={{ color: "text.secondary" }} />
-              </InputAdornment>
-            ),
+          slotProps={{
+            ...params.slotProps,
+            htmlInput: {
+              ...params.slotProps.htmlInput,
+              "aria-label": ariaLabel,
+            },
+            input: {
+              ...params.slotProps.input,
+              startAdornment: (
+                <InputAdornment position="start" sx={{ ml: 0.5 }}>
+                  <Search fontSize="small" sx={{ color: "text.secondary" }} />
+                </InputAdornment>
+              ),
+            },
           }}
         />
       )}

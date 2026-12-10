@@ -9,11 +9,12 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import * as Sentry from "@sentry/react";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Checkbox from "@mui/material/Checkbox";
 import TranslateIcon from "@mui/icons-material/Translate";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
 import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
 import { UserContext } from "../../providers/UserProvider";
@@ -40,6 +41,7 @@ const BilingualTextInput = ({
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
   const field = useFieldContext();
   const baseId = useId();
+  const [translationFailed, setTranslationFailed] = useState(false);
 
   const { language } = useParams();
   let languages;
@@ -191,9 +193,10 @@ const BilingualTextInput = ({
                     }
                     onClick={() => {
                       setAwaitingTranslation(true);
+                      setTranslationFailed(false);
 
-                      translate({ text: value[lang], fromLang: lang }).then(
-                        (result) => {
+                      translate({ text: value[lang], fromLang: lang })
+                        .then((result) => {
                           setAwaitingTranslation(false);
                           const data = result.data;
                           const translation =
@@ -221,8 +224,20 @@ const BilingualTextInput = ({
                             ),
                           };
                           onChange({ target: { name, value: newData } });
-                        },
-                      );
+                        })
+                        .catch((err) => {
+                          setAwaitingTranslation(false);
+                          setTranslationFailed(true);
+                          Sentry.captureException(err, {
+                            tags: { feature: "translation", code: err.code },
+                            extra: {
+                              field: name,
+                              fromLang: lang,
+                              textLength: value[lang]?.length,
+                              details: err.details,
+                            },
+                          });
+                        });
                     }}
                   >
                     <I18n>
@@ -270,6 +285,25 @@ const BilingualTextInput = ({
                   <HelpOutlineIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
+
+              {translationFailed && (
+                <Typography
+                  variant="body2"
+                  role="alert"
+                  sx={{ color: "error.main", flexBasis: "100%" }}
+                >
+                  <I18n>
+                    <En>
+                      Translation failed. The error has been reported, please
+                      try again later.
+                    </En>
+                    <Fr>
+                      La traduction a échoué. L'erreur a été signalée, veuillez
+                      réessayer plus tard.
+                    </Fr>
+                  </I18n>
+                </Typography>
+              )}
 
               {textTooBig && (
                 <Typography

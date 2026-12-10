@@ -15,7 +15,7 @@ import {
 import {
   Add,
   ContentCopyOutlined,
-  DeleteOutline,
+  DeleteOutlineOutlined,
   PeopleAltOutlined,
   Search,
   SensorsOutlined,
@@ -260,7 +260,7 @@ export default function LibraryPage({ kind }) {
                       aria-label={`${fr ? "Supprimer" : "Delete"} ${title}`}
                       onClick={() => setPendingDelete({ key, title })}
                     >
-                      <DeleteOutline fontSize="small" />
+                      <DeleteOutlineOutlined fontSize="small" />
                     </IconButton>
                   </Tooltip>
                 </Box>

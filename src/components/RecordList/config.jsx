@@ -36,13 +36,13 @@ const bilingualQuickFilter = (field) => (value) => {
   };
 };
 
-const QA_SEVERITY_COLOR = {
+export const QA_SEVERITY_COLOR = {
   critical: "error",
   high: "error",
   medium: "warning",
   low: "info",
 };
-const QA_SEVERITY_ORDER = ["critical", "high", "medium", "low"];
+export const QA_SEVERITY_ORDER = ["critical", "high", "medium", "low"];
 
 // A record's open findings (no applied/ignored/rejected decision): {count, worst, bySeverity
 // (worst first), outdated, generated}; null if never reviewed. `lastSaved` is record.created,
@@ -62,8 +62,11 @@ export const qaSummary = (qa, lastSaved) => {
     count: open.length,
     worst: Object.keys(bySeverity)[0],
     bySeverity,
+    // `checked`: a later review found the content unchanged, so these results still hold
     outdated: Boolean(
-      lastSaved && new Date(lastSaved) > new Date(qa.generated),
+      lastSaved &&
+      new Date(lastSaved) >
+        new Date(Math.max(new Date(qa.generated), new Date(qa.checked || 0))),
     ),
     generated: qa.generated,
   };
@@ -126,6 +129,7 @@ export const reviewerConfig = {
     showDeleteAction: true,
     showCloneAction: true,
     showSubmitAction: false,
+    showReviewerSubmitAction: true, // Draft -> Submitted only; showSubmitAction also adds the owner's "Return to draft"
     showPublishAction: true,
     showUnPublishAction: true,
     showUnSubmitAction: true,

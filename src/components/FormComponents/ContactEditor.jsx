@@ -165,7 +165,8 @@ const ContactEditor = ({
               }}
               disabled={disabled}
               onChange={(e, organization) => {
-                if (organization !== null) {
+                // freeSolo: Enter on free text passes a string, not an organization
+                if (organization?.id) {
                   fetch(`https://api.ror.org/organizations/${organization.id}`)
                     .then((response) => response.json())
                     .then((response) => {
@@ -180,6 +181,7 @@ const ContactEditor = ({
               freeSolo
               filterOptions={(x) => x}
               getOptionLabel={(e) => {
+                if (typeof e === "string") return e;
                 const match = e.names.find((n) => n.lang === language);
                 return match ? match.value : e.names[0]?.value || "";
               }}
@@ -192,19 +194,22 @@ const ContactEditor = ({
                   placeholder={
                     fr ? "Nom de l'organisation" : "Organization name"
                   }
-                  InputProps={{
-                    ...params.InputProps,
-                    endAdornment: (
-                      <>
-                        {rorSearchActive && (
-                          <CircularProgress
-                            size={18}
-                            aria-label={fr ? "Recherche…" : "Searching…"}
-                          />
-                        )}
-                        {params.InputProps.endAdornment}
-                      </>
-                    ),
+                  slotProps={{
+                    ...params.slotProps,
+                    input: {
+                      ...params.slotProps.input,
+                      endAdornment: (
+                        <>
+                          {rorSearchActive && (
+                            <CircularProgress
+                              size={18}
+                              aria-label={fr ? "Recherche…" : "Searching…"}
+                            />
+                          )}
+                          {params.slotProps.input.endAdornment}
+                        </>
+                      ),
+                    },
                   }}
                 />
               )}

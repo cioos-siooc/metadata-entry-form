@@ -27,47 +27,64 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import {
   ArrowForward,
   AutoFixHigh,
   Check,
   Close,
+  ErrorOutlineOutlined,
   ExpandLess,
   ExpandMore,
   FactCheck,
+  InfoOutlined,
   PlayArrow,
   Refresh,
+  Report,
   Undo,
   Update,
+  WarningAmber,
 } from "@mui/icons-material";
 import { Link as RouterLink, useParams } from "react-router-dom";
+import { diffChars } from "diff";
 import { getDatabase, onValue, ref, set } from "firebase/database";
 
 import firebase from "../../firebase";
 import { UserContext } from "../../providers/UserProvider";
 import { I18n } from "../I18n";
-import { qaSummary } from "../RecordList/config";
+import {
+  QA_SEVERITY_COLOR,
+  QA_SEVERITY_ORDER,
+  qaSummary,
+} from "../RecordList/config";
 import tabs from "../../utils/tabs";
 import { typographyTokens } from "../../theme/tokens";
 
-const severityColor = {
-  critical: "error",
-  high: "error",
-  medium: "warning",
-  low: "info",
+const severityRank = (s) => {
+  const i = QA_SEVERITY_ORDER.indexOf(s);
+  return i < 0 ? QA_SEVERITY_ORDER.length : i;
 };
-const severityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
 const severityLabel = {
   critical: { en: "critical", fr: "critique" },
   high: { en: "high", fr: "élevée" },
   medium: { en: "medium", fr: "moyenne" },
   low: { en: "low", fr: "faible" },
 };
+// Critical and high share a colour; the icon tells them apart (and doesn't rely on colour)
+const severityIcon = {
+  critical: <Report />,
+  high: <ErrorOutlineOutlined />,
+  medium: <WarningAmber />,
+  low: <InfoOutlined />,
+};
 const SeverityChip = ({ severity, count }) => (
   <Chip
     size="small"
-    color={severityColor[severity] || "default"}
+    color={QA_SEVERITY_COLOR[severity] || "default"}
+    variant={severity === "critical" ? "filled" : "outlined"}
+    icon={severityIcon[severity]}
     label={
       <>
         {count != null && `${count} `}
@@ -180,6 +197,46 @@ const show = (v) =>
       ? JSON.stringify(v)
       : String(v);
 
+// "Nov 10, 2026, 3:04 p.m." in the form's language (not the browser's)
+const formatWhen = (iso, language) =>
+  new Date(iso).toLocaleString(language === "fr" ? "fr-CA" : "en-CA", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+// One side of a letter diff: the letters removed from `from` (in Current) or added in `to`
+// (in Suggested) are highlighted. Tinted backgrounds keep the text at body contrast.
+const DiffText = ({ from, to, side }) =>
+  diffChars(from, to)
+    .filter((p) => !(side === "removed" ? p.added : p.removed))
+    .map((p, k) =>
+      p.added || p.removed ? (
+        <Box
+          key={k}
+          component={p.removed ? "del" : "ins"}
+          sx={{
+            // theme.alpha over vars follows the active colour scheme (light or dark)
+            bgcolor: (t) =>
+              t.alpha(
+                (t.vars || t).palette[p.removed ? "error" : "success"].main,
+                0.18,
+              ),
+            color: "text.primary",
+            textDecoration: p.removed ? "line-through" : "none",
+            textDecorationColor: (t) => (t.vars || t).palette.error.main,
+            borderRadius: 0.5,
+            px: "1px",
+          }}
+        >
+          {p.value}
+        </Box>
+      ) : (
+        <React.Fragment key={k}>{p.value}</React.Fragment>
+      ),
+    );
+
+const isText = (v) => typeof v === "string" && v !== "";
+
 // A reviewer's decision on a finding ({status, note?}); null clears it (Reopen)
 export const setFindingStatus = (region, userID, recordID, id, status) =>
   set(
@@ -230,71 +287,134 @@ const statusChip = (status) =>
     )
   );
 
-const PreviewFix = ({ finding, record, onClose, onApply }) => (
-  <Dialog open={Boolean(finding)} onClose={onClose} maxWidth="md" fullWidth>
-    <DialogTitle>
-      <I18n en="Apply this fix?" fr="Appliquer cette correction ?" />
-    </DialogTitle>
-    <DialogContent>
-      <Typography variant="body2" sx={{ mb: 1 }}>
-        {finding?.description}
-      </Typography>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell>
-              <I18n en="Field" fr="Champ" />
-            </TableCell>
-            <TableCell>
-              <I18n en="Current" fr="Actuel" />
-            </TableCell>
-            <TableCell>
-              <I18n en="Suggested" fr="Suggéré" />
-            </TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {finding &&
-            flattenPatch(finding.suggested).map(([path, value]) => (
-              <TableRow key={path.join(".")}>
-                <TableCell
-                  sx={{
-                    wordBreak: "break-all",
-                    fontFamily: typographyTokens.monoFontFamily,
-                    fontSize: "0.75rem",
-                  }}
-                >
-                  {path.join(" › ")}
-                </TableCell>
-                <TableCell
-                  sx={{ wordBreak: "break-word", color: "text.secondary" }}
-                >
-                  {show(getPath(record, path))}
-                </TableCell>
-                <TableCell sx={{ wordBreak: "break-word" }}>
-                  {show(value)}
-                </TableCell>
-              </TableRow>
-            ))}
-        </TableBody>
-      </Table>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        <I18n
-          en="The change is made in the form; save the record to keep it."
-          fr="La modification est faite dans le formulaire; enregistrez la fiche pour la conserver."
-        />
-      </Typography>
-    </DialogContent>
-    <DialogActions>
-      <Button onClick={onClose}>
-        <I18n en="Cancel" fr="Annuler" />
-      </Button>
-      <Button variant="contained" startIcon={<AutoFixHigh />} onClick={onApply}>
-        <I18n en="Apply fix" fr="Appliquer la correction" />
-      </Button>
-    </DialogActions>
-  </Dialog>
-);
+const PreviewFix = ({ finding, record, onClose, onApply }) => {
+  const fullScreen = useMediaQuery(useTheme().breakpoints.down("sm"));
+  return (
+    <Dialog
+      open={Boolean(finding)}
+      onClose={onClose}
+      maxWidth="lg"
+      fullWidth
+      fullScreen={fullScreen}
+      aria-labelledby="preview-fix-title"
+    >
+      <DialogTitle id="preview-fix-title" sx={{ pb: 1 }}>
+        <I18n en="Apply this fix?" fr="Appliquer cette correction ?" />
+      </DialogTitle>
+      <DialogContent>
+        {finding && (
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ mb: 1 }}
+          >
+            <SeverityChip severity={finding.severity} />
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                fontFamily: typographyTokens.monoFontFamily,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {finding.field}
+            </Typography>
+          </Stack>
+        )}
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {finding?.description}
+        </Typography>
+        {finding?.recommendation && (
+          <Typography variant="body2" color="text.secondary">
+            {finding.recommendation}
+          </Typography>
+        )}
+        {/* Fixed layout: Current and Suggested get equal halves so long text lines up */}
+        <Table
+          size="small"
+          sx={{
+            mt: 2,
+            tableLayout: "fixed",
+            "& td": { verticalAlign: "top", overflowWrap: "anywhere" },
+            "& th": { fontWeight: 600 },
+          }}
+        >
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ width: { xs: "24%", sm: "16%" } }}>
+                <I18n en="Field" fr="Champ" />
+              </TableCell>
+              <TableCell sx={{ width: { xs: "38%", sm: "42%" } }}>
+                <I18n en="Current" fr="Actuel" />
+              </TableCell>
+              <TableCell sx={{ width: { xs: "38%", sm: "42%" } }}>
+                <I18n en="Suggested" fr="Suggéré" />
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {finding &&
+              flattenPatch(finding.suggested).map(([path, value]) => {
+                const current = getPath(record, path);
+                // Text edits (titles, abstracts…) highlight what changed; other values as-is
+                const diff = isText(current) && isText(value);
+                return (
+                  <TableRow key={path.join(".")}>
+                    <TableCell
+                      sx={{
+                        fontFamily: typographyTokens.monoFontFamily,
+                        fontSize: "0.75rem",
+                        color: "text.secondary",
+                      }}
+                    >
+                      {path.join(" › ")}
+                    </TableCell>
+                    <TableCell
+                      sx={{ whiteSpace: "pre-wrap", color: "text.secondary" }}
+                    >
+                      {diff ? (
+                        <DiffText from={current} to={value} side="removed" />
+                      ) : (
+                        show(current)
+                      )}
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: "pre-wrap" }}>
+                      {diff ? (
+                        <DiffText from={current} to={value} side="added" />
+                      ) : (
+                        show(value)
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+          </TableBody>
+        </Table>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          <I18n
+            en="Applying changes the form only; save the record to keep it."
+            fr="L'application modifie seulement le formulaire; enregistrez la fiche pour la conserver."
+          />
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>
+          <I18n en="Cancel" fr="Annuler" />
+        </Button>
+        <Button
+          variant="contained"
+          startIcon={<AutoFixHigh />}
+          onClick={onApply}
+        >
+          <I18n en="Apply fix" fr="Appliquer la correction" />
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
 
 // One finding: what's wrong, then one row of actions. Fixing comes first (apply the
 // suggestion, or go to the field); the two ways to dismiss it sit in a menu that says
@@ -345,10 +465,23 @@ const FindingCard = ({
     </MenuItem>
   );
 
+  const reject = () => {
+    onSetStatus({ status: "rejected", note });
+    setRejecting(false);
+  };
+
   let actions;
   if (rejecting) {
+    // A form, so Enter confirms; Escape cancels
     actions = (
-      <Box sx={{ mt: 1 }}>
+      <Box
+        component="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          reject();
+        }}
+        sx={{ mt: 1 }}
+      >
         <Typography variant="caption" color="text.secondary" component="p">
           <I18n en={DISMISS.rejected.hint.en} fr={DISMISS.rejected.hint.fr} />
         </Typography>
@@ -359,17 +492,11 @@ const FindingCard = ({
           label={<I18n en="Why? (optional)" fr="Pourquoi ? (facultatif)" />}
           value={note}
           onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setRejecting(false)}
           sx={{ mt: 1 }}
         />
         <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => {
-              onSetStatus({ status: "rejected", note });
-              setRejecting(false);
-            }}
-          >
+          <Button size="small" variant="contained" type="submit">
             <I18n
               en="Mark as not an issue"
               fr="Marquer comme pas un problème"
@@ -551,7 +678,17 @@ const FindingCard = ({
         <Collapse in={showEvidence}>
           <Typography
             variant="body2"
-            sx={{ fontStyle: "italic", wordBreak: "break-word", mt: 0.5 }}
+            component="blockquote"
+            sx={{
+              m: 0,
+              mt: 0.5,
+              px: 1.5,
+              py: 1,
+              bgcolor: "action.hover",
+              borderRadius: 1,
+              color: "text.secondary",
+              overflowWrap: "anywhere",
+            }}
           >
             {f.evidence}
           </Typography>
@@ -639,7 +776,7 @@ export const ReviewButton = ({ record, open, onToggle, loading }) => {
             label={summary.count}
             color={
               summary.count
-                ? severityColor[summary.worst] || "default"
+                ? QA_SEVERITY_COLOR[summary.worst] || "default"
                 : "success"
             }
             sx={{ ml: 1, height: 20 }}
@@ -670,8 +807,7 @@ export const ReviewPanel = ({
   const statuses = qa.statuses || {};
   const summary = qaSummary(qa, record.created);
   const all = Object.values(qa.findings || {}).sort(
-    (a, b) =>
-      (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9),
+    (a, b) => severityRank(a.severity) - severityRank(b.severity),
   );
   const isOpen = (f) => !statuses[f.id]?.status;
   const active = all.filter(isOpen);
@@ -753,10 +889,9 @@ export const ReviewPanel = ({
           {qa.generated && (
             <Typography variant="caption" color="text.secondary">
               <I18n en="Last run" fr="Dernière révision" />{" "}
-              {new Date(qa.generated).toLocaleString(
-                language === "fr" ? "fr-CA" : "en-CA",
-                { dateStyle: "medium", timeStyle: "short" },
-              )}
+              <time dateTime={qa.generated}>
+                {formatWhen(qa.generated, language)}
+              </time>
             </Typography>
           )}
         </Stack>
@@ -764,7 +899,8 @@ export const ReviewPanel = ({
           <Typography
             variant="caption"
             color="text.secondary"
-            component="div"
+            component="p"
+            role="status"
             sx={{ mt: 0.5 }}
           >
             <I18n
@@ -797,18 +933,35 @@ export const ReviewPanel = ({
           </Stack>
         )}
         {error && (
-          <Alert severity="error" sx={{ mt: 1.5 }}>
+          <Alert
+            severity="error"
+            sx={{ mt: 1.5 }}
+            action={
+              <Button
+                size="small"
+                color="inherit"
+                onClick={onRun}
+                disabled={unsaved || !canRun || loading}
+              >
+                <I18n en="Try again" fr="Réessayer" />
+              </Button>
+            }
+          >
             <I18n
-              en="The automated review could not be completed. Please try again later."
-              fr="La révision automatisée n'a pas pu être effectuée. Veuillez réessayer plus tard."
+              en="The automated review could not be completed."
+              fr="La révision automatisée n'a pas pu être effectuée."
             />
           </Alert>
         )}
         {summary?.outdated && (
-          <Alert severity="warning" sx={{ mt: 1.5 }}>
+          <Alert
+            severity="warning"
+            icon={<Update fontSize="inherit" />}
+            sx={{ mt: 1.5 }}
+          >
             <I18n
-              en="The record changed since this review."
-              fr="La fiche a changé depuis cette révision."
+              en="The record changed since this review. Re-run it to check the latest version."
+              fr="La fiche a changé depuis cette révision. Relancez-la pour vérifier la dernière version."
             />
           </Alert>
         )}
@@ -962,9 +1115,9 @@ export const ReviewRegion = ({ onError }) => {
   const percent = run?.total ? (100 * (run.done || 0)) / run.total : 0;
   const failed = Object.values(last?.failedRecords || {});
   const lastStatus = {
-    done: { en: "finished", fr: "terminée" },
-    cancelled: { en: "stopped", fr: "arrêtée" },
-    error: { en: "failed", fr: "échouée" },
+    done: { en: "finished", fr: "terminée", color: "text.secondary" },
+    cancelled: { en: "stopped", fr: "arrêtée", color: "warning.dark" },
+    error: { en: "failed", fr: "échouée", color: "error.main" },
   }[last?.status];
 
   return (
@@ -988,26 +1141,44 @@ export const ReviewRegion = ({ onError }) => {
           />
         </Button>
         {run && (
-          <>
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            role="status"
+            sx={{ minWidth: 0, flex: 1 }}
+          >
             <LinearProgress
               variant={run.total ? "determinate" : "indeterminate"}
               value={percent}
-              sx={{ width: 200 }}
+              aria-label={language === "fr" ? "Progression" : "Progress"}
+              sx={{ width: 200, maxWidth: "100%", height: 6, borderRadius: 3 }}
             />
-            <Typography variant="body2" color="text.secondary">
+            <Typography
+              variant="body2"
+              sx={{ fontVariantNumeric: "tabular-nums" }}
+            >
               {run.done || 0} / {run.total ?? "…"}
-              {run.current && (
-                <>
-                  {" · "}
-                  <I18n en="reviewing" fr="révision de" /> «{" "}
-                  {localTitle(run.current.title, language)} »
-                </>
-              )}
             </Typography>
+            {run.current && (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                noWrap
+                sx={{ minWidth: 0, maxWidth: 360, whiteSpace: "nowrap" }}
+                title={localTitle(run.current.title, language)}
+              >
+                <I18n en="Reviewing" fr="Révision de" /> «{" "}
+                {localTitle(run.current.title, language)} »
+              </Typography>
+            )}
             {run.failed > 0 && (
               <Chip
                 size="small"
                 color="error"
+                variant="outlined"
                 label={
                   <>
                     {run.failed} <I18n en="failed" fr="échouées" />
@@ -1018,6 +1189,7 @@ export const ReviewRegion = ({ onError }) => {
             {runId && (
               <Button
                 size="small"
+                variant="text"
                 color="error"
                 onClick={stop}
                 disabled={Boolean(run.cancel)}
@@ -1029,62 +1201,88 @@ export const ReviewRegion = ({ onError }) => {
                 )}
               </Button>
             )}
-          </>
+          </Stack>
         )}
       </Stack>
 
       {!run && last?.started && (
-        <Typography variant="body2" color="text.secondary" component="div">
-          <I18n en="Last run" fr="Dernière révision" />{" "}
-          {new Date(last.started).toLocaleString()}
-          {last.startedBy && ` · ${last.startedBy}`}
-          {lastStatus && (
-            <>
-              {" · "}
-              <I18n en={lastStatus.en} fr={lastStatus.fr} />
-            </>
-          )}
-          {" · "}
-          {last.reviewed ?? last.done ?? 0} <I18n en="reviewed" fr="révisées" />
-          {last.skipped > 0 && (
-            <>
-              , {last.skipped} <I18n en="unchanged" fr="inchangées" />
-            </>
-          )}
-          {failed.length > 0 && (
-            <>
-              ,{" "}
-              <Link
-                component="button"
-                variant="body2"
-                color="error"
-                onClick={() => setShowFailed(!showFailed)}
-              >
-                {failed.length} <I18n en="failed" fr="échouées" />
-              </Link>
-            </>
-          )}
+        <Box>
+          <Typography variant="body2" color="text.secondary">
+            <I18n en="Last run" fr="Dernière révision" />{" "}
+            <time dateTime={last.started}>
+              {formatWhen(last.started, language)}
+            </time>
+            {last.startedBy && ` · ${last.startedBy}`}
+            {lastStatus && (
+              <>
+                {" · "}
+                <Box component="span" sx={{ color: lastStatus.color }}>
+                  <I18n en={lastStatus.en} fr={lastStatus.fr} />
+                </Box>
+              </>
+            )}
+            {" · "}
+            {last.reviewed ?? last.done ?? 0}{" "}
+            <I18n en="reviewed" fr="révisées" />
+            {last.skipped > 0 && (
+              <>
+                , {last.skipped} <I18n en="unchanged" fr="inchangées" />
+              </>
+            )}
+            {failed.length > 0 && (
+              <>
+                ,{" "}
+                <Link
+                  component="button"
+                  variant="body2"
+                  color="error"
+                  aria-expanded={showFailed}
+                  onClick={() => setShowFailed(!showFailed)}
+                  sx={{ verticalAlign: "baseline" }}
+                >
+                  {failed.length} <I18n en="failed" fr="échouées" />
+                </Link>
+              </>
+            )}
+          </Typography>
           <Collapse in={showFailed}>
-            <Box component="ul" sx={{ my: 0.5 }}>
+            <Box component="ul" sx={{ my: 0.5, pl: 3 }}>
               {failed.map((r) => (
-                <li key={`${r.uid}_${r.rid}`}>
+                <Typography
+                  component="li"
+                  variant="body2"
+                  key={`${r.uid}_${r.rid}`}
+                  sx={{ py: 0.25 }}
+                >
                   <Link
                     component={RouterLink}
                     to={`/${language}/${region}/${r.uid}/${r.rid}`}
                   >
                     {localTitle(r.title, language)}
-                  </Link>{" "}
-                  <Typography component="span" variant="caption">
-                    {r.error}
-                  </Typography>
-                </li>
+                  </Link>
+                  {r.error && (
+                    <Typography
+                      component="span"
+                      variant="caption"
+                      color="text.secondary"
+                    >
+                      {" — "}
+                      {r.error}
+                    </Typography>
+                  )}
+                </Typography>
               ))}
             </Box>
           </Collapse>
-        </Typography>
+        </Box>
       )}
 
-      <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>
+      <Dialog
+        open={Boolean(confirm)}
+        onClose={() => setConfirm(null)}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle>
           <I18n
             en="Run automated review on all records?"
@@ -1093,7 +1291,7 @@ export const ReviewRegion = ({ onError }) => {
         </DialogTitle>
         <DialogContent>
           {confirm && (
-            <Typography>
+            <Typography aria-live="polite">
               {confirm.toReview > 0 ? (
                 <I18n
                   en={`${confirm.toReview} of ${confirm.total} submitted and published records will be reviewed (the rest haven't changed since their last review). This can take a while; you can leave this page and come back.`}
@@ -1109,9 +1307,11 @@ export const ReviewRegion = ({ onError }) => {
           )}
           {isAdmin && (
             <FormControlLabel
+              sx={{ mt: 1 }}
               control={
                 <Checkbox
                   checked={force}
+                  disabled={counting}
                   onChange={(e) => {
                     setForce(e.target.checked);
                     askToStart(e.target.checked); // recount
@@ -1128,13 +1328,17 @@ export const ReviewRegion = ({ onError }) => {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirm(null)}>
+          <Button variant="text" onClick={() => setConfirm(null)}>
             <I18n en="Cancel" fr="Annuler" />
           </Button>
           <Button
             variant="contained"
             onClick={start}
-            disabled={!confirm?.toReview}
+            // a recount after toggling "re-review everything" makes the shown count stale
+            disabled={counting || !confirm?.toReview}
+            startIcon={
+              counting ? <CircularProgress size={16} color="inherit" /> : null
+            }
           >
             <I18n en="Start review" fr="Lancer la révision" />
           </Button>

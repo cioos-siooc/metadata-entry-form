@@ -125,7 +125,7 @@ describe("<ReviewButton /> + <ReviewPanel /> summary", () => {
     renderWith({ record: { ...record, created: "2026-10-08T00:00:00Z" } });
     expect(screen.getByText("Outdated")).toBeTruthy();
     expect(
-      screen.getByText("The record changed since this review."),
+      screen.getByText(/^The record changed since this review\./),
     ).toBeTruthy();
   });
 
@@ -231,11 +231,45 @@ describe("<ReviewPanel /> findings", () => {
     const applyFix = screen.getAllByRole("button", { name: /^apply fix…$/i });
     expect(applyFix).toHaveLength(1); // only "b" has a fix
     fireEvent.click(applyFix[0]);
-    expect(screen.getByText("https://old.test")).toBeTruthy(); // current
-    expect(screen.getByText("https://new.test")).toBeTruthy(); // suggested
+    // cells, since a text fix is split into highlighted pieces
+    const cells = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(cells).toContain("https://old.test"); // current
+    expect(cells).toContain("https://new.test"); // suggested
     fireEvent.click(screen.getByRole("button", { name: /^apply fix$/i }));
     expect(onApplySuggested).toHaveBeenCalledWith(qa.findings[1]);
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it("highlights the letters a text fix changes", () => {
+    const withTitle = {
+      ...record,
+      title: { en: "Ocean temprature at Line P" },
+      qa: {
+        generated: qa.generated,
+        findings: {
+          0: {
+            id: "t",
+            severity: "low",
+            field: "title.en",
+            description: "Typo in title.",
+            suggested: { title: { en: "Ocean temperature at Line P" } },
+          },
+        },
+      },
+    };
+    renderWith({ record: withTitle });
+    fireEvent.click(screen.getByRole("button", { name: /^apply fix…$/i }));
+    expect(document.querySelector("del")).toBeNull(); // nothing removed
+    const added = document.querySelector("ins");
+    expect(added.textContent).toBe("e"); // temp[e]rature
+    expect(added.parentElement.textContent).toBe("Ocean temperature at Line P");
+  });
+
+  it("offers a first run instead of claiming no issues when never reviewed", () => {
+    renderWith({ record: { created: record.created } });
+    expect(screen.queryByText("No open issues.")).toBeNull();
+    expect(screen.getByText(/^Not reviewed yet\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^run review$/i })).toBeTruthy();
   });
 
   it("marks fixes applied in the form but not saved", () => {
@@ -320,5 +354,15 @@ describe("qaSummary", () => {
       "2026-10-08T00:00:00Z",
     );
     expect(summary).toMatchObject({ count: 1, worst: "high", outdated: true });
+  });
+
+  it("is not outdated when a later check found the content unchanged", () => {
+    const saved = "2026-10-08T00:00:00Z";
+    expect(
+      qaSummary({ ...qa, checked: "2026-10-09T00:00:00Z" }, saved).outdated,
+    ).toBe(false);
+    expect(
+      qaSummary({ ...qa, checked: "2026-10-07T12:00:00Z" }, saved).outdated,
+    ).toBe(true);
   });
 });

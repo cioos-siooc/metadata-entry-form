@@ -16,11 +16,11 @@ import {
   Add,
   CheckCircle,
   ContentCopy,
-  DeleteOutline,
+  DeleteOutlineOutlined,
   DragIndicator,
   ExpandMore,
   MoreVert,
-  ErrorOutline,
+  ErrorOutlineOutlined,
 } from "@mui/icons-material";
 import { useParams } from "react-router-dom";
 import {
@@ -423,7 +423,7 @@ export default function ItemCards({
           sx={{ color: "error.main" }}
         >
           <ListItemIcon sx={{ color: "error.main" }}>
-            <DeleteOutline fontSize="small" />
+            <DeleteOutlineOutlined fontSize="small" />
           </ListItemIcon>
           <ListItemText>
             {t("Remove from this record", "Retirer de cet enregistrement")}
@@ -478,7 +478,7 @@ function ItemStatus({ complete, fr, sx }) {
       alignItems="center"
       sx={{ color: "warning.main", flexShrink: 0, ...sx }}
     >
-      <ErrorOutline sx={{ fontSize: 18 }} aria-hidden />
+      <ErrorOutlineOutlined sx={{ fontSize: 18 }} aria-hidden />
       <Typography component="span" variant="body2" sx={{ fontWeight: 500 }}>
         {fr ? "À compléter" : "Incomplete"}
       </Typography>

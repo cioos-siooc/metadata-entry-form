@@ -14,7 +14,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { HelpOutline, MoreVert } from "@mui/icons-material";
+import { HelpOutlineOutlined, MoreVert } from "@mui/icons-material";
 import StatusChip from "../FormComponents/StatusChip";
 import LastEdited from "../FormComponents/LastEdited";
 import { I18n, En, Fr } from "../I18n";
@@ -202,7 +202,7 @@ export default function FormHeader({
               }
               label={
                 <>
-                  <HelpOutline
+                  <HelpOutlineOutlined
                     aria-hidden
                     sx={{
                       display: { xs: "block", md: "none" },

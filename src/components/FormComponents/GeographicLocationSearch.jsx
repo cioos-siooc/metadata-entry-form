@@ -616,23 +616,26 @@ const GeographicLocationSearch = ({ updateMap, mapData, disabled }) => {
                 <Fr>Ajouter ou rechercher un lieu par nom</Fr>
               </I18n>
             }
-            InputProps={{
-              ...params.InputProps,
-              startAdornment: (
-                <>
-                  <Search
-                    fontSize="small"
-                    sx={{ color: "text.secondary", ml: 0.5 }}
-                  />
-                  {params.InputProps.startAdornment}
-                </>
-              ),
-              endAdornment: (
-                <>
-                  {geonameLoading && <CircularProgress size={20} />}
-                  {params.InputProps.endAdornment}
-                </>
-              ),
+            slotProps={{
+              ...params.slotProps,
+              input: {
+                ...params.slotProps.input,
+                startAdornment: (
+                  <>
+                    <Search
+                      fontSize="small"
+                      sx={{ color: "text.secondary", ml: 0.5 }}
+                    />
+                    {params.slotProps.input.startAdornment}
+                  </>
+                ),
+                endAdornment: (
+                  <>
+                    {geonameLoading && <CircularProgress size={20} />}
+                    {params.slotProps.input.endAdornment}
+                  </>
+                ),
+              },
             }}
           />
         )}

@@ -7,7 +7,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { CheckCircle, HelpOutline, Close } from "@mui/icons-material";
+import { CheckCircle, HelpOutlineOutlined, Close } from "@mui/icons-material";
 import { useParams } from "react-router-dom";
 import { useGuidance } from "./GuidanceContext";
 import { HEADER_HEIGHT } from "../NavDrawer/styles";
@@ -148,7 +148,7 @@ export default function FormField({
               {open ? (
                 <Close fontSize="small" />
               ) : (
-                <HelpOutline fontSize="small" />
+                <HelpOutlineOutlined fontSize="small" />
               )}
             </IconButton>
           </Tooltip>

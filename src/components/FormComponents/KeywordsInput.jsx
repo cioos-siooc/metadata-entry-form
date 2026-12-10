@@ -122,20 +122,23 @@ const KeywordsInput = ({
                   ? "Choisir ou saisir un mot-clé"
                   : "Choose or type a keyword"
               }
-              inputProps={{
-                ...params.inputProps,
-                "aria-label":
-                  language === "fr"
-                    ? `Mot-clé (${language.toUpperCase()})`
-                    : `Keyword (${language.toUpperCase()})`,
-              }}
-              InputProps={{
-                ...params.InputProps,
-                startAdornment: (
-                  <InputAdornment position="start">
-                    {language.toUpperCase()}
-                  </InputAdornment>
-                ),
+              slotProps={{
+                ...params.slotProps,
+                htmlInput: {
+                  ...params.slotProps.htmlInput,
+                  "aria-label":
+                    language === "fr"
+                      ? `Mot-clé (${language.toUpperCase()})`
+                      : `Keyword (${language.toUpperCase()})`,
+                },
+                input: {
+                  ...params.slotProps.input,
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      {language.toUpperCase()}
+                    </InputAdornment>
+                  ),
+                },
               }}
             />
           )}
