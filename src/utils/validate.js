@@ -387,8 +387,7 @@ const validators = {
   },
   associated_resources: {
     tab: "relatedworks",
-    validation: (val) =>
-      !val || val.every(relatedWorkIsComplete),
+    validation: (val) => !val || val.every(relatedWorkIsComplete),
     error: {
       en: "Related works must contain a Title, Identifier, Identifier Type, and a Relation Type to be valid.",
       fr: "Les ressources connexes doivent contenir un titre, un identifiant, un type d'identifiant et un type de relation pour être valides.",

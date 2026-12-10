@@ -1,12 +1,7 @@
 import React, { useEffect } from "react";
 import FormSection from "../FormShell/FormSection";
 
-import {
-  Box,
-  FormControlLabel,
-  Checkbox,
-  Stack,
-} from "@mui/material";
+import { Box, FormControlLabel, Checkbox, Stack } from "@mui/material";
 import Instruments from "../FormComponents/Instruments";
 import FormField from "../FormShell/FormField";
 import Platform from "../FormComponents/Platform";
