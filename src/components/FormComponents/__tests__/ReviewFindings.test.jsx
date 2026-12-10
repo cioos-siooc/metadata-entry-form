@@ -2,11 +2,14 @@ import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
-import ReviewFindings, {
+import {
+  ReviewButton,
+  ReviewPanel,
   findingTab,
   flattenPatch,
   mergeSuggested,
   scrollToField,
+  useRunReview,
 } from "../ReviewFindings";
 import { qaSummary } from "../../RecordList/config";
 import { UserContext } from "../../../providers/UserProvider";
@@ -64,30 +67,54 @@ const record = {
   distribution: [{ url: "a" }, { url: "https://old.test" }],
 };
 
+// What FormShellWrapper does: one useRunReview shared by the header button and the panel
+const Harness = (props) => {
+  const run = useRunReview();
+  return (
+    <>
+      <ReviewButton
+        record={props.record || record}
+        open
+        loading={run.loading}
+        onToggle={() => {}}
+      />
+      <ReviewPanel
+        record={record}
+        unsaved={false}
+        loading={run.loading}
+        error={run.error}
+        onRun={run.run}
+        canRun={run.canRun}
+        onApplySuggested={() => {}}
+        onClose={() => {}}
+        {...props}
+      />
+    </>
+  );
+};
+
 const renderWith = (
   props = {},
   reviewRecord = vi.fn().mockResolvedValue({}),
 ) => {
   render(
     <UserContext.Provider value={{ reviewRecord }}>
-      <ReviewFindings
-        record={record}
-        unsaved={false}
-        onApplySuggested={() => {}}
-        open
-        onOpenChange={() => {}}
-        {...props}
-      />
+      <Harness {...props} />
     </UserContext.Provider>,
   );
   return reviewRecord;
 };
 
-describe("<ReviewFindings /> summary bar", () => {
+describe("<ReviewButton /> + <ReviewPanel /> summary", () => {
   beforeEach(() => set.mockClear());
 
+  it("shows the open-finding count on the header button", () => {
+    renderWith();
+    expect(screen.getByRole("button", { name: /^review 2$/i })).toBeTruthy();
+  });
+
   it("counts open findings by severity, excluding resolved ones", () => {
-    renderWith({ open: false });
+    renderWith();
     expect(screen.getByText(/1 high/)).toBeTruthy();
     expect(screen.getByText(/1 medium/)).toBeTruthy();
     expect(screen.queryByText(/critical/)).toBeNull();
@@ -95,15 +122,15 @@ describe("<ReviewFindings /> summary bar", () => {
   });
 
   it("flags results older than the last save", () => {
-    renderWith({
-      open: false,
-      record: { ...record, created: "2026-10-08T00:00:00Z" },
-    });
+    renderWith({ record: { ...record, created: "2026-10-08T00:00:00Z" } });
     expect(screen.getByText("Outdated")).toBeTruthy();
+    expect(
+      screen.getByText(/^The record changed since this review\./),
+    ).toBeTruthy();
   });
 
   it("runs the review by path, only once the record is saved", async () => {
-    const reviewRecord = renderWith({ open: false });
+    const reviewRecord = renderWith();
     fireEvent.click(screen.getByRole("button", { name: /re-run review/i }));
     await screen.findByRole("button", { name: /re-run review/i }); // spinner gone
     expect(reviewRecord).toHaveBeenCalledWith({
@@ -114,14 +141,14 @@ describe("<ReviewFindings /> summary bar", () => {
   });
 
   it("disables the review while there are unsaved changes", () => {
-    renderWith({ open: false, unsaved: true });
+    renderWith({ unsaved: true });
     expect(
       screen.getByRole("button", { name: /re-run review/i }).disabled,
     ).toBe(true);
   });
 });
 
-describe("<ReviewFindings /> drawer", () => {
+describe("<ReviewPanel /> findings", () => {
   beforeEach(() => set.mockClear());
 
   it("groups open findings by the tab their field is on", () => {
@@ -131,16 +158,10 @@ describe("<ReviewFindings /> drawer", () => {
       .map((el) => el.textContent)
       .filter((t) => !/resolved/i.test(t));
     expect(headings).toEqual([
-      "Resource Identification (1)",
+      "Resource identification (1)",
       "Data and Documentation (1)",
     ]);
     expect(screen.queryByText("Rejected earlier.")).toBeNull(); // under "Show resolved"
-  });
-
-  it("offers a first run instead of claiming no issues when never reviewed", () => {
-    renderWith({ record: { created: record.created } });
-    expect(screen.queryByText("No open issues.")).toBeNull();
-    expect(screen.getByText(/hasn't been reviewed yet/)).toBeTruthy();
   });
 
   it("goes to the field's tab", () => {
@@ -151,21 +172,29 @@ describe("<ReviewFindings /> drawer", () => {
   });
 
   it("scrolls to a field's section, or its shared anchor", () => {
-    document.body.innerHTML = '<div id="field-dateStart"></div>';
-    const el = document.getElementById("field-dateStart");
-    el.scrollIntoView = vi.fn();
+    document.body.innerHTML =
+      '<div id="field-dateEnd"></div><div id="field-verticalExtentMin"></div>';
+    const own = document.getElementById("field-dateEnd");
+    const shared = document.getElementById("field-verticalExtentMin");
+    own.scrollIntoView = vi.fn();
+    shared.scrollIntoView = vi.fn();
     scrollToField("dateEnd");
-    expect(el.scrollIntoView).toHaveBeenCalled();
+    expect(own.scrollIntoView).toHaveBeenCalled();
+    scrollToField("verticalExtentMax");
+    expect(shared.scrollIntoView).toHaveBeenCalled();
     expect(() => scrollToField("nowhere")).not.toThrow();
   });
 
   it("writes a rejection with its note", () => {
     renderWith();
-    fireEvent.click(screen.getAllByRole("button", { name: /reject/i })[0]);
-    fireEvent.change(screen.getByLabelText(/note/i), {
+    fireEvent.click(screen.getAllByRole("button", { name: /^dismiss$/i })[0]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^not an issue/i }));
+    fireEvent.change(screen.getByLabelText(/why/i), {
       target: { value: "fine as is" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /mark as not an issue/i }),
+    );
     expect(set).toHaveBeenCalledWith(
       "pacific/users/u1/records/r1/qa/statuses/a",
       {
@@ -175,11 +204,21 @@ describe("<ReviewFindings /> drawer", () => {
     );
   });
 
-  it("restores a resolved finding", () => {
+  it("leaves a finding as is", () => {
     renderWith();
-    fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^dismiss$/i })[0]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^leave as is/i }));
+    expect(set).toHaveBeenCalledWith(
+      "pacific/users/u1/records/r1/qa/statuses/a",
+      { status: "deferred" },
+    );
+  });
+
+  it("reopens a resolved finding", () => {
+    renderWith();
+    fireEvent.click(screen.getByRole("button", { name: /resolved \(1\)/i }));
     expect(screen.getByText(/intentional/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /restore/i }));
+    fireEvent.click(screen.getByRole("button", { name: /reopen/i }));
     expect(set).toHaveBeenCalledWith(
       "pacific/users/u1/records/r1/qa/statuses/c",
       null,
@@ -189,13 +228,14 @@ describe("<ReviewFindings /> drawer", () => {
   it("previews a fix, then applies it without writing a status (that happens on save)", () => {
     const onApplySuggested = vi.fn();
     renderWith({ onApplySuggested });
-    const preview = screen.getAllByRole("button", { name: /preview fix/i });
-    expect(preview).toHaveLength(1); // only "b" has a fix
-    fireEvent.click(preview[0]);
+    const applyFix = screen.getAllByRole("button", { name: /^apply fix…$/i });
+    expect(applyFix).toHaveLength(1); // only "b" has a fix
+    fireEvent.click(applyFix[0]);
+    // cells, since a text fix is split into highlighted pieces
     const cells = screen.getAllByRole("cell").map((c) => c.textContent);
     expect(cells).toContain("https://old.test"); // current
     expect(cells).toContain("https://new.test"); // suggested
-    fireEvent.click(screen.getByRole("button", { name: /^apply$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^apply fix$/i }));
     expect(onApplySuggested).toHaveBeenCalledWith(qa.findings[1]);
     expect(set).not.toHaveBeenCalled();
   });
@@ -218,18 +258,25 @@ describe("<ReviewFindings /> drawer", () => {
       },
     };
     renderWith({ record: withTitle });
-    fireEvent.click(screen.getByRole("button", { name: /preview fix/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^apply fix…$/i }));
     expect(document.querySelector("del")).toBeNull(); // nothing removed
     const added = document.querySelector("ins");
     expect(added.textContent).toBe("e"); // temp[e]rature
     expect(added.parentElement.textContent).toBe("Ocean temperature at Line P");
   });
 
+  it("offers a first run instead of claiming no issues when never reviewed", () => {
+    renderWith({ record: { created: record.created } });
+    expect(screen.queryByText("No open issues.")).toBeNull();
+    expect(screen.getByText(/^Not reviewed yet\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^run review$/i })).toBeTruthy();
+  });
+
   it("marks fixes applied in the form but not saved", () => {
     renderWith({ pendingApplied: ["b"] });
     expect(screen.getByText("Applied, unsaved")).toBeTruthy();
     expect(
-      screen.queryAllByRole("button", { name: /preview fix/i }),
+      screen.queryAllByRole("button", { name: /^apply fix…$/i }),
     ).toHaveLength(0);
   });
 });

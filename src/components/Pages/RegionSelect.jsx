@@ -1,10 +1,11 @@
-import React from "react";
-import { Grid, Typography, Divider } from "@mui/material";
+import React, { useMemo } from "react";
+import { Box, Grid, Typography, Divider, Stack } from "@mui/material";
 import { useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { En, Fr, I18n } from "../I18n";
 import RegionCard from "../FormComponents/RegionCard";
 import regions from "../../regions";
+
+const RA_CODES = ["pacific", "stlaurent", "atlantic"];
 
 export default function RegionSelect() {
   const { language } = useParams();
@@ -13,115 +14,109 @@ export default function RegionSelect() {
     fr: "Formulaire de réception des métadonnées",
   };
 
-  // CIOOS Regional Associations to feature at top
-  const raCodes = ["pacific", "stlaurent", "atlantic"]; // order matters
-  // Build list of organizations from regions.js excluding the RA codes (highlighted separately)
-  const otherOrganizations = Object.entries(regions)
-    .filter(
-      ([code, regionInfo]) =>
-        !raCodes.includes(code) && regionInfo.showInRegionSelector,
-    )
-    .map(([code, regionInfo]) => ({ code, info: regionInfo }));
-
-  // Sort by translated title / name
-  otherOrganizations.sort((a, b) => {
-    const getName = (o) =>
-      o.info?.title?.[language] || o.info?.title?.en || o.code;
-    return getName(a).localeCompare(
-      getName(b),
-      language === "fr" ? "fr" : "en",
-      { sensitivity: "base" },
+  const { raRegions, otherOrganizations } = useMemo(() => {
+    const ra = RA_CODES.map((code) => ({ code, info: regions[code] })).filter(
+      ({ info }) => info && info.showInRegionSelector,
     );
-  });
+
+    const others = Object.entries(regions)
+      .filter(
+        ([code, regionInfo]) =>
+          !RA_CODES.includes(code) && regionInfo.showInRegionSelector,
+      )
+      .map(([code, info]) => ({ code, info }))
+      .sort((a, b) => {
+        const getName = (o) =>
+          o.info?.title?.[language] || o.info?.title?.en || o.code;
+        return getName(a).localeCompare(
+          getName(b),
+          language === "fr" ? "fr" : "en",
+          { sensitivity: "base" },
+        );
+      });
+
+    return { raRegions: ra, otherOrganizations: others };
+  }, [language]);
 
   const t = (en, fr) => (language === "fr" ? fr : en);
 
   return (
-    <>
+    <Box
+      sx={{
+        maxWidth: 1200,
+        mx: "auto",
+        px: { xs: 0, md: 2 },
+        py: { xs: 3, md: 4 },
+      }}
+    >
       <Helmet>
+        <html lang={language} />
         <title>{title[language]}</title>
       </Helmet>
-      <Grid container direction="column" spacing={4}>
-        <Grid>
-          <Typography
-            variant="h6"
-            gutterBottom
-            align="center"
-            justifyContent="center"
-          >
-            <I18n>
-              <En>
-                Welcome to the CIOOS Metadata Entry Tool.
-                <br />
-                To get started, please select your Regional Association or
-                browse collaborating organizations.
-              </En>
-              <Fr>
-                Bienvenue dans l'outil de saisie de métadonnées du SIOOC.
-                <br />
-                Pour commencer, sélectionnez votre association régionale ou
-                parcourez les organisations partenaires.
-              </Fr>
-            </I18n>
-          </Typography>
-        </Grid>
 
-        {/* CIOOS Regional Associations */}
-        <Grid>
-          <Typography variant="h5" gutterBottom align="center">
-            {t(
-              "CIOOS Regional Associations",
-              "Associations régionales du SIOOC",
-            )}
-          </Typography>
-          <Grid
-            container
-            spacing={4}
-            justifyContent="center"
-            alignItems="stretch"
-          >
-            {raCodes.map((regionCode) => {
-              const regionInfo = regions[regionCode];
-              if (!regionInfo) return null;
-              return (
-                <Grid key={regionCode} style={{ flex: "0 1 380px" }}>
+      {/* What this page is for: first-time visitors land here with no
+          context, so say what to pick and why before the cards. */}
+      <Box sx={{ mb: { xs: 3, md: 4 }, textAlign: "center" }}>
+        <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
+          {t("Choose a region", "Choisissez une région")}
+        </Typography>
+        <Typography color="text.secondary">
+          {t(
+            "Select the regional association or organization you are working with to submit your datasets.",
+            "Sélectionnez l'association régionale ou l'organisation avec laquelle vous travaillez pour soumettre vos jeux de données.",
+          )}
+        </Typography>
+      </Box>
+
+      <Stack spacing={6}>
+        {raRegions.length > 0 && (
+          <Box>
+            <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
+              <Typography variant="h5" component="h2" sx={{ fontWeight: 600 }}>
+                {t(
+                  "CIOOS Regional Associations",
+                  "Associations régionales du SIOOC",
+                )}
+              </Typography>
+            </Stack>
+            <Grid
+              container
+              spacing={{ xs: 2, sm: 3 }}
+              alignItems="stretch"
+              justifyContent="center"
+            >
+              {raRegions.map(({ code, info }) => (
+                <Grid key={code} size={{ xs: 12, sm: 6, md: 4 }}>
                   <RegionCard
-                    region={regionCode}
-                    regionSummary={regionInfo.introPageText[language]}
+                    region={code}
+                    regionSummary={info.introPageText[language]}
                     showMap
                   />
                 </Grid>
-              );
-            })}
-          </Grid>
-        </Grid>
+              ))}
+            </Grid>
+          </Box>
+        )}
 
-        <Grid>
-          <Divider />
-        </Grid>
-
-        {/* All Organizations */}
-        <Grid>
-          <Typography variant="h5" gutterBottom align="center">
-            {t("Affiliated Organizations", "Organisations affiliées")}
-          </Typography>
-          {otherOrganizations.length === 0 && (
-            <Typography variant="body2" align="center">
-              {t(
-                "No affiliated organizations found.",
-                "Aucune organisation affiliée trouvée.",
-              )}
-            </Typography>
-          )}
-          {otherOrganizations.length > 0 && (
+        {otherOrganizations.length > 0 && (
+          <Box>
+            <Divider sx={{ mb: 4 }} />
+            <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
+              <Typography variant="h5" component="h2" sx={{ fontWeight: 600 }}>
+                {t(
+                  "Collaborating organizations",
+                  "Organisations collaboratrices",
+                )}
+              </Typography>
+            </Stack>
             <Grid
               container
-              spacing={4}
-              justifyContent="center"
+              spacing={{ xs: 2, sm: 3 }}
               alignItems="stretch"
+              justifyContent="center"
             >
               {otherOrganizations.map(({ code, info }) => (
-                <Grid key={code} style={{ flex: "0 1 380px" }}>
+                <Grid key={code} size={{ xs: 12, sm: 6, md: 4 }}>
                   <RegionCard
                     region={code}
                     regionSummary={info?.introPageText?.[language] || ""}
@@ -130,9 +125,9 @@ export default function RegionSelect() {
                 </Grid>
               ))}
             </Grid>
-          )}
-        </Grid>
-      </Grid>
-    </>
+          </Box>
+        )}
+      </Stack>
+    </Box>
   );
 }

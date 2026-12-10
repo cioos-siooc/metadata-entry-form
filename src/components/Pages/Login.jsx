@@ -1,17 +1,8 @@
 import { useState } from "react";
+import LogoPlate from "../Layout/LogoPlate";
 import { useParams } from "react-router-dom";
 import * as Sentry from "@sentry/react";
-import {
-  Card,
-  CardContent,
-  Typography,
-  Button,
-  Stack,
-  Snackbar,
-  Box,
-} from "@mui/material";
-import Alert from "@mui/material/Alert";
-import { makeStyles } from "../../tss-cache";
+import { Box, Typography, Button, Stack, Snackbar, Alert } from "@mui/material";
 import { En, Fr, I18n } from "../I18n";
 import {
   signInWithGoogle,
@@ -19,274 +10,207 @@ import {
   signInWithOrcid,
 } from "../../auth";
 import { GoogleIcon, MicrosoftIcon, OrcidIcon } from "../Icons";
-import regions from "../../regions";
-
-const useStyles = makeStyles()((theme) => ({
-  root: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: "60vh",
-    padding: theme.spacing(2),
-    boxSizing: "border-box",
-    [theme.breakpoints.down("sm")]: {
-      padding: theme.spacing(1.5),
-    },
-  },
-  card: {
-    width: "100%",
-    maxWidth: 450,
-    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.1)",
-    borderRadius: 16,
-    [theme.breakpoints.down("sm")]: {
-      maxWidth: "100%",
-      borderRadius: 12,
-    },
-  },
-  cardContent: {
-    padding: theme.spacing(2.5),
-    [theme.breakpoints.down("sm")]: {
-      padding: theme.spacing(1.5),
-      "&:last-child": {
-        paddingBottom: theme.spacing(1.5),
-      },
-    },
-  },
-  regionLogo: {
-    maxHeight: 120,
-    width: "auto",
-    display: "block",
-    [theme.breakpoints.down("sm")]: {
-      maxHeight: 90,
-    },
-  },
-  title: {
-    fontWeight: 700,
-    marginBottom: theme.spacing(0.5),
-    [theme.breakpoints.down("sm")]: {
-      fontSize: "1.5rem",
-      marginBottom: theme.spacing(0.25),
-    },
-  },
-  subtitle: {
-    color: theme.palette.text.secondary,
-    marginBottom: theme.spacing(2),
-    fontSize: "0.9rem",
-    [theme.breakpoints.down("sm")]: {
-      fontSize: "0.8rem",
-      marginBottom: theme.spacing(1.5),
-    },
-  },
-  buttonStack: {
-    gap: theme.spacing(0.6),
-    [theme.breakpoints.down("sm")]: {
-      gap: theme.spacing(0.4),
-    },
-  },
-  button: {
-    padding: theme.spacing(1, 1.5),
-    textTransform: "none",
-    fontSize: "0.9rem",
-    fontWeight: 600,
-    borderRadius: 10,
-    transition: "all 0.3s ease",
-    border: `2px solid ${theme.palette.divider}`,
-    minHeight: 44,
-    [theme.breakpoints.down("sm")]: {
-      padding: theme.spacing(0.75, 1.25),
-      fontSize: "0.85rem",
-      minHeight: 40,
-    },
-    "&:hover": {
-      transform: "translateY(-2px)",
-      boxShadow: "0 6px 20px rgba(0, 0, 0, 0.12)",
-      borderColor: theme.palette.primary.main,
-    },
-    "&:active": {
-      transform: "translateY(0)",
-    },
-  },
-  footer: {
-    marginTop: theme.spacing(2),
-    paddingTop: theme.spacing(3),
-    borderTop: `1px solid ${theme.palette.divider}`,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    [theme.breakpoints.down("sm")]: {
-      marginTop: theme.spacing(1.5),
-      paddingTop: theme.spacing(1),
-    },
-  },
-  footerLogo: {
-    maxHeight: 40,
-    width: "auto",
-    opacity: 0.7,
-    [theme.breakpoints.down("sm")]: {
-      maxHeight: 32,
-    },
-  },
-  footerText: {
-    fontSize: "0.75rem",
-    color: theme.palette.text.secondary,
-    [theme.breakpoints.down("sm")]: {
-      fontSize: "0.7rem",
-    },
-  },
-  supportText: {
-    fontSize: "0.85rem",
-    color: theme.palette.text.secondary,
-    lineHeight: 1.5,
-    [theme.breakpoints.down("sm")]: {
-      fontSize: "0.75rem",
-    },
-  },
-  supportEmail: {
-    color: theme.palette.primary.main,
-    textDecoration: "none",
-    fontWeight: 500,
-    "&:hover": {
-      textDecoration: "underline",
-    },
-  },
-}));
+import regions, { getNationalLogo, getRegionLogo } from "../../regions";
+import { HEADER_HEIGHT } from "../NavDrawer/styles";
 
 const enableMicrosoft = import.meta.env.VITE_AUTH_MICROSOFT !== "false";
 const enableOrcid = import.meta.env.VITE_AUTH_ORCID !== "false";
 
 const Login = () => {
-  const { classes } = useStyles();
-  const { region } = useParams();
-  const [error, setError] = useState(null);
+  const { region, language } = useParams();
   const regionEmail = regions[region]?.email;
+  const regionTitle = regions[region]?.title?.[language];
+  // The region or organization you are signing in to; the national logo
+  // stands in when a region has no artwork of its own.
+  const logo = getRegionLogo(region, language) || getNationalLogo(language);
+  const [error, setError] = useState(null);
+  const [loadingProvider, setLoadingProvider] = useState(null);
 
-  const handleLogin = async (loginMethod, provider) => {
+  const handleLogin = async (loginMethod, key) => {
     try {
+      setLoadingProvider(key);
       await loginMethod();
     } catch (err) {
       console.error("Login Error:", err.code, err.customData, err);
       if (err.code !== "auth/cancelled-popup-request") {
         Sentry.captureException(err, {
-          tags: { auth_code: err.code, auth_provider: provider },
+          tags: { auth_code: err.code, auth_provider: key },
           extra: { customData: err.customData },
         });
         setError(`${err.message} (${err.code})`);
       }
+    } finally {
+      setLoadingProvider(null);
     }
   };
 
-  return (
-    <Box className={classes.root}>
-      <Card className={classes.card}>
-        <CardContent className={classes.cardContent}>
-          <Typography
-            variant="h4"
-            component="h1"
-            className={classes.title}
-            align="center"
-          >
-            <I18n>
-              <En>Welcome</En>
-              <Fr>Bienvenue</Fr>
-            </I18n>
-          </Typography>
+  const providers = [
+    {
+      key: "google",
+      icon: <GoogleIcon />,
+      label: <I18n en="Sign in with Google" fr="Se connecter avec Google" />,
+      fn: signInWithGoogle,
+    },
+    enableMicrosoft && {
+      key: "microsoft",
+      icon: <MicrosoftIcon />,
+      label: (
+        <I18n en="Sign in with Microsoft" fr="Se connecter avec Microsoft" />
+      ),
+      fn: signInWithMicrosoft,
+    },
+    enableOrcid && {
+      key: "orcid",
+      icon: <OrcidIcon />,
+      label: <I18n en="Sign in with ORCID" fr="Se connecter avec ORCID" />,
+      fn: signInWithOrcid,
+    },
+  ].filter(Boolean);
 
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        justifyContent: "center",
+        // Centred in the space under the app header (main's 8px bottom padding
+        // included, so it never scrolls); on short screens the padding keeps
+        // it off the edges and the page scrolls as usual.
+        alignItems: "center",
+        minHeight: `calc(100dvh - ${HEADER_HEIGHT + 8}px)`,
+        px: { xs: 1, sm: 2, md: 3 },
+        pt: { xs: 3, md: 4 },
+        // Optical centring: the deeper bottom padding lifts the card a little
+        // above the true middle, more on taller screens, so it doesn't read
+        // as sitting low.
+        pb: { xs: 4, md: "max(48px, 12vh)" },
+      }}
+    >
+      {/* Flat bordered card, as EditorPage frames its editor. */}
+      <Box
+        sx={(theme) => ({
+          maxWidth: 460,
+          width: "100%",
+          border: `1px solid ${theme.vars.palette.divider}`,
+          borderRadius: 1.5,
+          bgcolor: "background.paper",
+          p: { xs: 3, md: 4 },
+        })}
+      >
+        {/* Whose sign-in this is: the region's logo heads the card. */}
+        <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
+          <LogoPlate>
+            <Box
+              component="img"
+              src={logo}
+              alt={regionTitle || (language === "fr" ? "SIOOC" : "CIOOS")}
+              sx={{
+                height: 56,
+                width: "auto",
+                maxWidth: "100%",
+                objectFit: "contain",
+              }}
+            />
+          </LogoPlate>
+        </Box>
+
+        <Stack spacing={1} sx={{ mb: 3, textAlign: "center" }}>
+          <Typography variant="h4" component="h1">
+            <I18n en="Sign in" fr="Connexion" />
+          </Typography>
+          <Typography
+            variant="body1"
+            sx={{ color: "text.secondary", textWrap: "pretty" }}
+          >
+            <I18n
+              en="Use the same account each time: your records and saved contacts belong to it."
+              fr="Utilisez toujours le même compte : vos enregistrements et contacts y sont rattachés."
+            />
+          </Typography>
+        </Stack>
+
+        <Stack spacing={1.5}>
+          {providers.map(({ key, icon, label, fn }) => (
+            <Button
+              key={key}
+              variant="outlined"
+              size="large"
+              fullWidth
+              startIcon={icon}
+              disabled={loadingProvider && loadingProvider !== key}
+              onClick={() => handleLogin(fn, key)}
+              sx={{
+                justifyContent: "center",
+                py: 1.25,
+                borderColor: "divider",
+                color: "text.primary",
+                "&:hover": {
+                  borderColor: "primary.main",
+                  bgcolor: "primarySurface",
+                },
+              }}
+            >
+              {loadingProvider === key ? (
+                <I18n en="Signing in…" fr="Connexion…" />
+              ) : (
+                label
+              )}
+            </Button>
+          ))}
+        </Stack>
+
+        {regionEmail && (
           <Typography
             variant="body2"
-            className={classes.subtitle}
-            align="center"
+            sx={{
+              textAlign: "center",
+              color: "text.secondary",
+              mt: 2.5,
+              lineHeight: 1.5,
+            }}
           >
             <I18n>
-              <En>Please sign in to access your metadata records.</En>
-              <Fr>
-                Veuillez vous connecter pour accéder à vos enregistrements de
-                métadonnées.
-              </Fr>
+              <En>For any issues, contact </En>
+              <Fr>En cas de problème, contactez </Fr>
             </I18n>
-          </Typography>
-
-          <Stack className={classes.buttonStack}>
-            <Button
-              variant="outlined"
-              fullWidth
-              className={classes.button}
-              startIcon={<GoogleIcon />}
-              onClick={() => handleLogin(signInWithGoogle, "google")}
+            <Box
+              component="a"
+              href={`mailto:${regionEmail}`}
+              sx={{
+                color: "primaryText",
+                fontWeight: 500,
+                textDecoration: "none",
+                "&:hover": { textDecoration: "underline" },
+              }}
             >
-              <I18n>
-                <En>Google</En>
-                <Fr>Google</Fr>
-              </I18n>
-            </Button>
-            {enableMicrosoft && (
-              <Button
-                variant="outlined"
-                fullWidth
-                className={classes.button}
-                startIcon={<MicrosoftIcon />}
-                onClick={() => handleLogin(signInWithMicrosoft, "microsoft")}
-              >
-                <I18n>
-                  <En>Microsoft</En>
-                  <Fr>Microsoft</Fr>
-                </I18n>
-              </Button>
-            )}
-            {enableOrcid && (
-              <Button
-                variant="outlined"
-                fullWidth
-                className={classes.button}
-                startIcon={<OrcidIcon />}
-                onClick={() => handleLogin(signInWithOrcid, "orcid")}
-              >
-                <I18n>
-                  <En>ORCID</En>
-                  <Fr>ORCID</Fr>
-                </I18n>
-              </Button>
-            )}
-          </Stack>
-
-          {regionEmail && (
-            <Box sx={{ marginTop: 2, textAlign: "center" }}>
-              <Typography className={classes.supportText}>
-                <I18n>
-                  <En>For any issues, contact </En>
-                  <Fr>En cas de problème, contactez </Fr>
-                </I18n>
-                <a
-                  href={`mailto:${regionEmail}`}
-                  className={classes.supportEmail}
-                >
-                  {regionEmail}
-                </a>
-              </Typography>
+              {regionEmail}
             </Box>
-          )}
+          </Typography>
+        )}
 
-          <Box className={classes.footer}>
-            <img
-              src={
-                new URL(
-                  "../../static/cioos-national_EN_FR_min.svg",
-                  import.meta.url,
-                ).href
-              }
-              alt="CIOOS"
-              className={classes.footerLogo}
-            />
-          </Box>
-        </CardContent>
-      </Card>
+        <Typography
+          variant="caption"
+          sx={{
+            display: "block",
+            textAlign: "center",
+            color: "text.secondary",
+            mt: 3,
+            lineHeight: 1.5,
+          }}
+        >
+          <I18n
+            en="By signing in you agree to the terms of your CIOOS regional association."
+            fr="En vous connectant, vous acceptez les conditions de votre association régionale du SIOOC."
+          />
+        </Typography>
+      </Box>
 
       <Snackbar
         open={!!error}
         autoHideDuration={6000}
         onClose={() => setError(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       >
-        <Alert onClose={() => setError(null)} severity="error">
+        <Alert onClose={() => setError(null)} severity="error" variant="filled">
           {error}
         </Alert>
       </Snackbar>
