@@ -178,6 +178,79 @@ export const mergeSuggested = (target, patch) => {
   return out;
 };
 
+// RTDB hands nested arrays back as objects keyed by index ({0: …}); read either shape
+const asList = (v) => (Array.isArray(v) ? v : Object.values(v || {}));
+
+// The record entries a finding's `remove` deletes: entries of `remove.field` whose
+// `remove.match` key is one of `remove.values` and that match every `remove.where` pair (so a
+// Collection link goes, but a plain related work with the same DOI stays). [[index, entry], …]
+export const removedEntries = (record, finding) => {
+  const { field, match, values, where = {} } = finding?.remove || {};
+  if (!field || !match) return [];
+  const wanted = asList(values);
+  return Object.entries(record?.[field] || {}).filter(
+    ([, entry]) =>
+      entry &&
+      wanted.includes(entry[match]) &&
+      Object.entries(where).every(([k, v]) => entry[k] === v),
+  );
+};
+
+// What the form looks like once a finding's fix is applied: its `suggested` merged in, then
+// the entries its `remove` names taken out. A deletion can't be a merge patch (RTDB drops
+// nulls), which is why the two are separate.
+export const applyFix = (record, finding) => {
+  let out = finding.suggested
+    ? mergeSuggested(record, finding.suggested)
+    : record;
+  const gone = removedEntries(out, finding).map(([, entry]) => entry);
+  if (gone.length) {
+    const { field } = finding.remove;
+    out = {
+      ...out,
+      [field]: asList(out[field]).filter((entry) => !gone.includes(entry)),
+    };
+  }
+  return out;
+};
+
+export const hasFix = (f) =>
+  Boolean(f.suggested) || asList(f.remove?.values).length > 0;
+
+const isCollection = (f) => f.agent === "collection" && Boolean(f.collection);
+
+// Bookkeeping a related work carries for the form's own UI, not part of the entry itself
+const ENTRY_UI_KEYS = ["catalogue_locked", "picked_from"];
+
+// An entry about to be removed, field by field: [["title", "EN title / FR title"], …].
+// Bilingual text shows the page language first; empty fields are left out.
+export const entryLines = (entry, language = "en") =>
+  Object.entries(entry || {})
+    .filter(([key]) => !ENTRY_UI_KEYS.includes(key))
+    .map(([key, value]) => {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const other = language === "fr" ? "en" : "fr";
+        const texts = [value[language], value[other]].filter(
+          (t) => typeof t === "string" && t !== "",
+        );
+        return [key, [...new Set(texts)].join(" / ")];
+      }
+      return [key, Array.isArray(value) ? value.join(", ") : value];
+    })
+    .filter(([, value]) => value != null && value !== "");
+
+const POLICY_LABEL = {
+  open: { en: "Open", fr: "Ouverte" },
+  byRequest: { en: "Needs approval", fr: "Sur approbation" },
+  closed: { en: "Closed", fr: "Fermée" },
+  unknown: { en: "Unknown policy", fr: "Politique inconnue" },
+};
+// The reviewer locates every Collection it finds, so no recordID means the link points nowhere
+const NOT_FOUND_LABEL = {
+  en: "Collection not found",
+  fr: "Collection introuvable",
+};
+
 // The leaves a suggested patch would change: [[["distribution", "1", "url"], "https://…"], …]
 export const flattenPatch = (patch, path = []) =>
   patch && typeof patch === "object"
@@ -267,6 +340,8 @@ const FieldPath = ({ children, ...props }) => (
 
 const PreviewFix = ({ finding, record, onClose, onApply }) => {
   const fullScreen = useMediaQuery(useTheme().breakpoints.down("sm"));
+  const { language } = useParams();
+  const removed = finding ? removedEntries(record, finding) : [];
   return (
     <Dialog
       open={Boolean(finding)}
@@ -324,6 +399,7 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
           </TableHead>
           <TableBody>
             {finding &&
+              finding.suggested &&
               flattenPatch(finding.suggested).map(([path, value]) => {
                 const current = getPath(record, path);
                 // Text edits (titles, abstracts…) highlight what changed; other values as-is
@@ -354,8 +430,54 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
                   </TableRow>
                 );
               })}
+            {finding &&
+              removed.map(([index, entry]) => {
+                return (
+                  <TableRow key={`${finding.remove.field}.${index}`}>
+                    <TableCell
+                      sx={{ fontFamily: "monospace", color: "text.secondary" }}
+                    >
+                      {`${finding.remove.field} › ${index}`}
+                    </TableCell>
+                    {/* The whole entry goes, so every field of it is struck through */}
+                    <TableCell sx={{ color: "text.secondary" }}>
+                      {entryLines(entry, language).map(([key, value]) => (
+                        <Box
+                          key={key}
+                          component="del"
+                          sx={{
+                            display: "block",
+                            bgcolor: (t) => alpha(t.palette.error.main, 0.18),
+                            color: "text.primary",
+                            textDecorationColor: (t) => t.palette.error.main,
+                            borderRadius: 0.5,
+                            px: "1px",
+                            "& + del": { mt: 0.25 },
+                          }}
+                        >
+                          {`${key}: ${value}`}
+                        </Box>
+                      ))}
+                    </TableCell>
+                    <TableCell>
+                      <I18n
+                        en="— (whole related work removed)"
+                        fr="— (travail connexe retiré en entier)"
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
           </TableBody>
         </Table>
+        {finding && isCollection(finding) && (
+          <Typography variant="body2" sx={{ mt: 2 }}>
+            <I18n
+              en={`Applying removes this dataset from the Collection "${finding.collection.title}". Reject the finding instead to keep the link.`}
+              fr={`L'application retire ce jeu de données de la collection « ${finding.collection.title} ». Rejetez plutôt le constat pour conserver le lien.`}
+            />
+          </Typography>
+        )}
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
           <I18n
             en="Applying changes the form only; save the record to keep it."
@@ -388,6 +510,15 @@ const FindingCard = ({
   const [showEvidence, setShowEvidence] = useState(false);
   const tab = findingTab(f);
   const decided = Boolean(status || pending);
+  const fixable = hasFix(f);
+  const collection = isCollection(f) ? f.collection : null;
+  const policy =
+    collection &&
+    (POLICY_LABEL[collection.policy] ? collection.policy : "unknown");
+  // A closed Collection takes no new datasets, so its link can't be kept
+  const canReject = policy !== "closed";
+  // Once a removal is saved the link is gone: restoring the finding wouldn't bring it back
+  const canRestore = !(collection && status === "applied");
   const reject = () => {
     onSetStatus({ status: "rejected", note });
     setRejecting(false);
@@ -422,6 +553,14 @@ const FindingCard = ({
         )}
         <FieldPath>{f.field}</FieldPath>
       </Stack>
+      {collection && (
+        <Typography variant="body2" sx={{ fontWeight: 500, mt: 0.75 }}>
+          {collection.title} ·{" "}
+          <I18n
+            {...(collection.recordID ? POLICY_LABEL[policy] : NOT_FOUND_LABEL)}
+          />
+        </Typography>
+      )}
       <Typography
         sx={{ fontWeight: decided ? 400 : 500, mt: 0.75 }}
         color={decided ? "text.secondary" : "text.primary"}
@@ -516,7 +655,16 @@ const FindingCard = ({
             size="small"
             fullWidth
             autoFocus
-            label={<I18n en="Note (optional)" fr="Note (facultative)" />}
+            label={
+              collection ? (
+                <I18n
+                  en="Why keep this link? (optional)"
+                  fr="Pourquoi garder ce lien? (facultatif)"
+                />
+              ) : (
+                <I18n en="Note (optional)" fr="Note (facultative)" />
+              )
+            }
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setRejecting(false)}
@@ -545,9 +693,14 @@ const FindingCard = ({
           spacing={1}
           flexWrap="wrap"
           useFlexGap
-          sx={{ mt: 1 }}
+          // A button that doesn't fit moves to the next line whole, rather than every
+          // button squeezing and wrapping its label (four buttons overflow the drawer)
+          sx={{
+            mt: 1,
+            "& .MuiButton-root": { whiteSpace: "nowrap", flexShrink: 0 },
+          }}
         >
-          {!decided && f.suggested && (
+          {!decided && fixable && (
             <Button size="small" variant="contained" onClick={onPreview}>
               <I18n en="Preview fix" fr="Voir la correction" />
             </Button>
@@ -555,13 +708,13 @@ const FindingCard = ({
           {tab !== "other" && (
             <Button
               size="small"
-              variant={!decided && f.suggested ? "text" : "outlined"}
+              variant={!decided && fixable ? "text" : "outlined"}
               onClick={() => onGoToTab?.(tab, fieldKey(f))}
             >
               <I18n en="Go to field" fr="Aller au champ" />
             </Button>
           )}
-          {status && !pending && (
+          {status && !pending && canRestore && (
             <Button
               size="small"
               variant="text"
@@ -580,14 +733,16 @@ const FindingCard = ({
               >
                 <I18n en="Ignore" fr="Ignorer" />
               </Button>
-              <Button
-                size="small"
-                variant="text"
-                color="error"
-                onClick={() => setRejecting(true)}
-              >
-                <I18n en="Reject" fr="Rejeter" />
-              </Button>
+              {canReject && (
+                <Button
+                  size="small"
+                  variant="text"
+                  color="error"
+                  onClick={() => setRejecting(true)}
+                >
+                  <I18n en="Reject" fr="Rejeter" />
+                </Button>
+              )}
             </>
           )}
         </Stack>

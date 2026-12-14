@@ -3,7 +3,10 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 import ReviewFindings, {
+  applyFix,
+  entryLines,
   findingTab,
+  hasFix,
   flattenPatch,
   mergeSuggested,
   scrollToField,
@@ -317,5 +320,233 @@ describe("qaSummary", () => {
     expect(
       qaSummary({ ...qa, checked: "2026-10-07T12:00:00Z" }, saved).outdated,
     ).toBe(true);
+  });
+});
+
+// ── Collection findings ─────────────────────────────────────────────────────────────────────
+
+const CLOSED_DOI = "https://doi.org/10.5072/closed";
+const collectionFinding = (id, policy, extra = {}) => ({
+  id,
+  agent: "collection",
+  issueType: "collection_link",
+  severity: policy === "closed" || policy === "byRequest" ? "high" : "medium",
+  field: "associated_resources",
+  description: `Linked to the ${policy} Collection.`,
+  recommendation: `What to do for ${policy}.`,
+  collection: {
+    policy,
+    code: CLOSED_DOI,
+    title: `${policy} Collection`,
+    recordID: "c-1", // found in the form
+  },
+  // RTDB returns nested arrays as objects keyed by index (see the plan's gotcha)
+  remove: {
+    field: "associated_resources",
+    match: "code",
+    values: { 0: CLOSED_DOI, 1: "10.5072/closed" },
+    where: { initiative_type: "collection" },
+  },
+  ...extra,
+});
+const links = [
+  {
+    code: CLOSED_DOI,
+    title: { en: "Closed Collection" },
+    initiative_type: "collection",
+  },
+  { code: "https://doi.org/10.5072/paper", title: { en: "A paper" } },
+  { code: CLOSED_DOI, title: { en: "Same DOI, plain related work" } },
+  {
+    code: "10.5072/closed",
+    title: { en: "Bare DOI" },
+    initiative_type: "collection",
+  },
+];
+
+const renderCollection = (finding, props = {}, statuses = {}) => {
+  const rec = {
+    created: "2026-10-06T00:00:00Z",
+    associated_resources: links,
+    qa: {
+      generated: "2026-10-07T00:00:00Z",
+      findings: { 0: finding },
+      statuses,
+    },
+  };
+  render(
+    <UserContext.Provider value={{ reviewRecord: vi.fn() }}>
+      <ReviewFindings
+        record={rec}
+        unsaved={false}
+        onApplySuggested={() => {}}
+        open
+        onOpenChange={() => {}}
+        {...props}
+      />
+    </UserContext.Provider>,
+  );
+};
+const buttonNames = () =>
+  screen
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((t) =>
+      ["Preview fix", "Go to field", "Ignore", "Reject", "Restore"].includes(t),
+    );
+
+describe("applyFix / hasFix", () => {
+  it("removes only the Collection links the finding names", () => {
+    const out = applyFix(
+      { associated_resources: links },
+      collectionFinding("x", "closed"),
+    );
+    expect(out.associated_resources.map((l) => l.title.en)).toEqual([
+      "A paper",
+      "Same DOI, plain related work", // same DOI but not a Collection link: kept
+    ]);
+  });
+
+  it("still merges a suggested patch, and leaves findings without a fix alone", () => {
+    const rec = { distribution: [{ url: "a" }, { url: "https://old.test" }] };
+    expect(applyFix(rec, qa.findings[1]).distribution[1].url).toBe(
+      "https://new.test",
+    );
+    expect(applyFix(rec, qa.findings[0])).toEqual(rec);
+  });
+
+  it("knows which findings have a fix, whatever shape remove.values has", () => {
+    expect(hasFix(collectionFinding("x", "open"))).toBe(true);
+    expect(
+      hasFix(collectionFinding("x", "open", { remove: { values: [] } })),
+    ).toBe(false);
+    expect(hasFix(qa.findings[1])).toBe(true);
+    expect(hasFix(qa.findings[0])).toBe(false);
+  });
+});
+
+describe("entryLines", () => {
+  it("lists every field of an entry, page language first, without UI bookkeeping", () => {
+    const entry = {
+      title: { en: "Title", fr: "Titre", translations: { fr: {} } },
+      code: "https://doi.org/10.5072/x",
+      authority: "",
+      association_type: "IsPartOf",
+      catalogue_locked: ["title", "code"],
+    };
+    expect(entryLines(entry, "fr")).toEqual([
+      ["title", "Titre / Title"],
+      ["code", "https://doi.org/10.5072/x"],
+      ["association_type", "IsPartOf"],
+    ]);
+  });
+});
+
+describe("<ReviewFindings /> Collection findings", () => {
+  beforeEach(() => set.mockClear());
+
+  it("shows the Collection and its policy on the card", () => {
+    renderCollection(collectionFinding("x", "byRequest"));
+    expect(
+      screen.getByText("byRequest Collection · Needs approval"),
+    ).toBeTruthy();
+  });
+
+  it("previews removing each whole related work, with no other rows", () => {
+    const onApplySuggested = vi.fn();
+    const finding = collectionFinding("x", "closed");
+    renderCollection(finding, { onApplySuggested });
+    fireEvent.click(screen.getByRole("button", { name: /preview fix/i }));
+    // header + one row per removed entry: no row for a `suggested` the finding doesn't have
+    const rows = screen.getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1].textContent).toMatch(/^associated_resources › 0/);
+    expect(rows[2].textContent).toMatch(/^associated_resources › 3/);
+    const struck = [...rows[1].querySelectorAll("del")].map(
+      (d) => d.textContent,
+    );
+    expect(struck).toEqual([
+      `code: ${CLOSED_DOI}`,
+      "title: Closed Collection",
+      "initiative_type: collection",
+    ]);
+    expect(screen.getAllByText("— (whole related work removed)")).toHaveLength(
+      2,
+    );
+    expect(
+      screen.getByText(
+        /removes this dataset from the Collection "closed Collection"/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^apply$/i }));
+    expect(onApplySuggested).toHaveBeenCalledWith(finding);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("leads with Preview fix for open and closed; closed can't be rejected", () => {
+    renderCollection(collectionFinding("x", "open"));
+    expect(buttonNames()).toEqual([
+      "Preview fix",
+      "Go to field",
+      "Ignore",
+      "Reject",
+    ]);
+    expect(
+      screen.getByRole("button", { name: /preview fix/i }).className,
+    ).toMatch(/contained/);
+  });
+
+  it("hides Reject on a closed Collection", () => {
+    renderCollection(collectionFinding("x", "closed"));
+    expect(buttonNames()).toEqual(["Preview fix", "Go to field", "Ignore"]);
+  });
+
+  it("styles Preview fix the same whatever the policy", () => {
+    renderCollection(collectionFinding("x", "unknown"));
+    expect(
+      screen.getByRole("button", { name: /preview fix/i }).className,
+    ).toMatch(/contained/);
+    expect(
+      screen.getByRole("button", { name: /go to field/i }).className,
+    ).toMatch(/MuiButton-text/);
+    expect(buttonNames()).toContain("Reject");
+  });
+
+  it("says when the linked Collection isn't in the form", () => {
+    const f = collectionFinding("x", "unknown");
+    delete f.collection.recordID;
+    renderCollection(f);
+    expect(screen.getByText(/collection not found/i)).toBeTruthy();
+  });
+
+  it("says when a found Collection has no policy", () => {
+    renderCollection(collectionFinding("x", "unknown"));
+    expect(screen.getByText(/unknown policy/i)).toBeTruthy();
+  });
+
+  it("asks why the link is kept when rejecting", () => {
+    renderCollection(collectionFinding("x", "open"));
+    fireEvent.click(screen.getByRole("button", { name: /reject/i }));
+    expect(screen.getByLabelText(/why keep this link/i)).toBeTruthy();
+  });
+
+  it("offers no Restore once a removal is saved, but does for other decisions", () => {
+    renderCollection(
+      collectionFinding("x", "closed"),
+      {},
+      { x: { status: "applied" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+    expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+  });
+
+  it("still offers Restore on a rejected Collection finding", () => {
+    renderCollection(
+      collectionFinding("x", "open"),
+      {},
+      { x: { status: "rejected" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+    expect(screen.getByRole("button", { name: /restore/i })).toBeTruthy();
   });
 });
