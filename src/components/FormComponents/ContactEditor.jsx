@@ -1,25 +1,22 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useState } from "react";
 
 import {
   TextField,
   Typography,
   Grid,
-  CircularProgress,
   Button,
   IconButton,
   InputAdornment,
-  Autocomplete,
 } from "@mui/material";
-import { useDebounce } from "use-debounce";
 import { Clear, OpenInNew } from "@mui/icons-material";
 import { getBlankContact } from "../../utils/blankRecord";
 
-import { validateEmail, validateURL } from "../../utils/validate";
+import { validateEmail } from "../../utils/validate";
 import RolePicker from "./RolePicker";
 import { En, Fr, I18n } from "../I18n";
 
 import ContactTitle from "./ContactTitle";
-import { QuestionText } from "./QuestionStyles";
+import ContactOrganization from "./ContactOrganization";
 
 function givenNamesFormat(givenNames) {
   return givenNames
@@ -42,57 +39,16 @@ const ContactEditor = ({
   handleClear,
   updateContact,
   updateContactEvent,
-  updateContactRor,
+  updateContactFields,
   updateContactOrcid,
   language,
 }) => {
-  const mounted = useRef(false);
-  const orgEmailValid = validateEmail(value.orgEmail);
   const indEmailValid = validateEmail(value.indEmail);
-  const orgURLValid = validateURL(value.hu);
   const givenNamesValid = !value.givenNames?.includes(",");
   const lastNameValid = !value.lastName?.includes(",");
-  const [rorInputValue, setRorInputValue] = useState(value.orgRor);
   const [orcidInputValue, setOrcidInputValue] = useState("");
-  const [debouncedRorInputValue] = useDebounce(rorInputValue, 500);
-  const [rorOptions, setRorOptions] = useState([]);
-  const [rorSearchActive, setRorSearchActive] = useState(false);
 
   value = { ...getBlankContact(), ...value };
-
-  function updateRorOptions(newInputValue) {
-    if (
-      newInputValue.startsWith("http") &&
-      !newInputValue.includes("ror.org")
-    ) {
-      if (mounted.current) setRorSearchActive(false);
-    } else {
-      fetch(`https://api.ror.org/organizations?query="${newInputValue}"`)
-        .then((response) => response.json())
-        .then((response) => {
-          if (mounted.current) {
-            setRorOptions(response.items);
-          }
-          if (response.number_of_results === 1) {
-            updateContactRor(response.items[0]);
-          }
-        })
-        .then(() => {
-          if (mounted.current) setRorSearchActive(false);
-        });
-    }
-  }
-
-  useEffect(() => {
-    mounted.current = true;
-    if (debouncedRorInputValue) {
-      updateRorOptions(debouncedRorInputValue);
-    }
-
-    return () => {
-      mounted.current = false;
-    };
-  }, [debouncedRorInputValue]);
 
   return (
     <Grid container direction="column" spacing={2}>
@@ -107,165 +63,13 @@ const ContactEditor = ({
             disabled={disabled}
           />
         )}
-        <Grid
-          container
-          direction="column"
-          spacing={1}
-          style={{ marginTop: "10px" }}
-        >
-          {/* Organization */}
-          <Grid>
-            <QuestionText>
-              <I18n>
-                <En>Provide any information about the organization</En>
-                <Fr>Identification de l'organisation</Fr>
-              </I18n>
-            </QuestionText>
-          </Grid>
-          <Grid style={{ marginLeft: "10px", height: "33px" }}>
-            {rorSearchActive ? (
-              <CircularProgress size={20} />
-            ) : (
-              <div style={{ height: "33px" }} />
-            )}
-          </Grid>
-          <Grid style={{ marginleft: "10px" }}>
-            <Autocomplete
-              inputValue={rorInputValue}
-              onInputChange={(e, newInputValue) => {
-                setRorInputValue(newInputValue);
-                if (newInputValue === "") {
-                  setRorSearchActive(false);
-                } else {
-                  setRorSearchActive(true);
-                }
-              }}
-              disabled={disabled}
-              onChange={(e, organization) => {
-                // freeSolo: Enter on free text passes a string, not an organization
-                if (organization?.id) {
-                  fetch(`https://api.ror.org/organizations/${organization.id}`)
-                    .then((response) => response.json())
-                    .then((response) => {
-                      if (!response.errors) {
-                        updateContactRor(response);
-                      } // todo: do some error handling here if search fails?
-                    })
-                    .then(() => setRorSearchActive(false))
-                    .then(() => setRorInputValue(""));
-                }
-              }}
-              freeSolo
-              filterOptions={(x) => x}
-              getOptionLabel={(e) => {
-                if (typeof e === "string") return e;
-                const match = e.names.find((n) => n.lang === language);
-                return match ? match.value : e.names[0]?.value || "";
-              }}
-              options={rorOptions}
-              fullWidth
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label={
-                    <I18n
-                      en="Type to search Research Organization Registry (ROR)"
-                      fr="Tapez pour rechercher le registre des organismes de recherche (ROR)
-"
-                    />
-                  }
-                />
-              )}
-            />
-          </Grid>
-          <Grid style={{ marginleft: "10px" }}>
-            <TextField
-              label={<I18n active en="ROR URL" fr="URL ROR" />}
-              InputLabelProps={{ shrink: value.orgRor !== "" }}
-              value={value.orgRor}
-              disabled
-              fullWidth
-              InputProps={{
-                endAdornment: value.orgRor && (
-                  <InputAdornment position="end">
-                    <IconButton
-                      onClick={() => {
-                        handleClear("orgRor");
-                      }}
-                    >
-                      <Clear />
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-              // sx={{m: 2, "&.Mui-focused .MuiIconButton-root": {color: 'primary.main'}}}
-            />
-          </Grid>
-          <Grid style={{ marginleft: "10px" }}>
-            <TextField
-              label={<I18n en="Organization name" fr="Nom de l'organisation" />}
-              value={value.orgName}
-              onChange={updateContactEvent("orgName")}
-              disabled={value.orgRor !== "" || disabled}
-              fullWidth
-            />
-          </Grid>
-          <Grid>
-            <TextField
-              helperText={
-                !orgURLValid && <I18n en="Invalid URL" fr="URL non valide" />
-              }
-              error={!orgURLValid}
-              label={<I18n en="URL" fr="URL" />}
-              value={value.orgURL}
-              onChange={updateContactEvent("orgURL")}
-              disabled={value.orgRor !== "" || disabled}
-              fullWidth
-            />
-          </Grid>
-          <Grid>
-            <TextField
-              label={<I18n en="Address" fr="Adresse" />}
-              value={value.orgAdress}
-              onChange={updateContactEvent("orgAdress")}
-              disabled={disabled}
-              fullWidth
-            />
-          </Grid>
-          <Grid>
-            <TextField
-              label={<I18n en="City" fr="Ville" />}
-              value={value.orgCity}
-              onChange={updateContactEvent("orgCity")}
-              disabled={value.orgRor !== "" || disabled}
-              fullWidth
-            />
-          </Grid>
-          <Grid>
-            <TextField
-              label={<I18n en="Country" fr="Pays" />}
-              value={value.orgCountry}
-              onChange={updateContactEvent("orgCountry")}
-              disabled={value.orgRor !== "" || disabled}
-              fullWidth
-            />
-          </Grid>
-          <Grid>
-            <TextField
-              helperText={
-                !orgEmailValid && (
-                  <I18n en="Invalid email" fr="E-mail non valide" />
-                )
-              }
-              error={!orgEmailValid}
-              label={<I18n en="Email" fr="Courriel" />}
-              value={value.orgEmail}
-              onChange={updateContactEvent("orgEmail")}
-              fullWidth
-              disabled={disabled}
-            />{" "}
-          </Grid>
-        </Grid>
+        <ContactOrganization
+          value={value}
+          disabled={disabled}
+          language={language}
+          updateContactFields={updateContactFields}
+          updateContactEvent={updateContactEvent}
+        />
       </Grid>
       <Grid>
         {/* Individual */}

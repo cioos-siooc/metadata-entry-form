@@ -1,5 +1,6 @@
-import React, { useState, useContext } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import {
+  Alert,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -11,73 +12,89 @@ import {
 import { useParams } from "react-router-dom";
 
 import { submitOrganizationRequest } from "../../utils/firebaseOrganizationFunctions";
-import { getBlankOrganizationRequest } from "../../utils/blankRecord";
+import { blankOrganizationDraft } from "../../utils/organizationUtils";
 import { UserContext } from "../../providers/UserProvider";
 import { I18n } from "../I18n";
-import OrganizationFormFields from "../FormComponents/OrganizationFormFields";
-import { slugify } from "../../utils/organizationUtils";
-import { getDatabase, ref, push, set } from "firebase/database";
-import firebase from "../../firebase";
+import OrganizationFormFields, {
+  draftIsValid,
+} from "../FormComponents/OrganizationFormFields";
 
-export default function RequestOrganizationDialog({ open, onClose, onSuccess, initialName = "" }) {
+/**
+ * Ask reviewers to add an organization the list does not have. `initialDraft`
+ * prefills the fields (typed name, or a ROR record); `onSubmitted` receives the
+ * request id and the draft, so the contact can wait on the request.
+ */
+export default function RequestOrganizationDialog({
+  open,
+  onClose,
+  onSubmitted,
+  initialDraft,
+}) {
   const { user } = useContext(UserContext);
   const { region } = useParams();
-  const [request, setRequest] = useState({
-    ...getBlankOrganizationRequest(),
-    orgNameEn: initialName,
-  });
+  const [draft, setDraft] = useState(blankOrganizationDraft());
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const handleSubmit = () => {
-    const requestData = {
-      ...request,
-      orgAcceptedNames: typeof request.orgAcceptedNames === "string" 
-        ? request.orgAcceptedNames.split("\n").map(n => n.trim()).filter(n => n)
-        : request.orgAcceptedNames,
-      requestedBy: user.uid,
-      requestedByEmail: user.email,
-      requestedFromRegion: region,
-    };
+  useEffect(() => {
+    if (open) {
+      setDraft({ ...blankOrganizationDraft(), ...initialDraft });
+      setError("");
+    }
+  }, [open, initialDraft]);
 
-    submitOrganizationRequest(requestData).then(() => {
-      // Auto-publish pending request to GitHub
-      const orgSlug = slugify(requestData.orgNameEn);
-      const database = getDatabase(firebase);
-      const taskId = push(ref(database, "admin/test/organizationTasks")).key;
-      set(ref(database, `admin/test/organizationTasks/${taskId}`), {
-        type: "publish",
-        organization: { ...requestData, orgSlug, status: "pending" },
-        commitMessage: `New organization request: ${orgSlug}`,
-        requestedAt: new Date().toISOString(),
-        status: "pending",
-      });
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const requestId = await submitOrganizationRequest(draft, user, region);
+      onSubmitted(requestId, draft);
       onClose();
-      if (onSuccess) onSuccess();
-    });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
-        <I18n en="Request New Organization" fr="Demander une nouvelle organisation" />
+        <I18n
+          en="Request a new organization"
+          fr="Demander une nouvelle organisation"
+        />
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" gutterBottom>
-          <I18n 
-            en="Can't find your organization in the registry? Provide its details here and we'll add it after review." 
-            fr="Vous ne trouvez pas votre organisation dans le registre ? Fournissez ses détails ici et nous l'ajouterons après examen."
+          <I18n
+            en="Reviewers add the organization to the CIOOS list after checking it. Until then the contact keeps the details below, and the record can be saved and submitted, but not published."
+            fr="Les réviseurs ajoutent l'organisation à la liste du SIOOC après l'avoir vérifiée. D'ici là, le contact garde les informations ci-dessous et la fiche peut être enregistrée et soumise, mais pas publiée."
           />
         </Typography>
-        <Box sx={{ mt: 1 }}>
+        <Box sx={{ mt: 2 }}>
           <OrganizationFormFields
-            values={request}
-            onChange={(updates) => setRequest((prev) => ({ ...prev, ...updates }))}
+            values={draft}
+            onChange={(changes) =>
+              setDraft((previous) => ({ ...previous, ...changes }))
+            }
           />
         </Box>
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={!request.orgNameEn || !request.orgURL}>
-          Submit Request
+        <Button onClick={onClose}>
+          <I18n en="Cancel" fr="Annuler" />
+        </Button>
+        <Button
+          variant="contained"
+          onClick={submit}
+          disabled={saving || !draftIsValid(draft)}
+        >
+          <I18n en="Send request" fr="Envoyer la demande" />
         </Button>
       </DialogActions>
     </Dialog>

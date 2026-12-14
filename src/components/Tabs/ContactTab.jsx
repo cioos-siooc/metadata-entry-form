@@ -57,17 +57,9 @@ const ContactTab = ({
     };
   }
 
-  function updateOrgFromRor(payload) {
+  function updateContactFields(patch) {
     const newContacts = [...contacts];
-    newContacts[activeContact].orgRor = payload.id;
-    newContacts[activeContact].orgName =
-      payload.names.find((n) => n.lang === language)?.value || "";
-    newContacts[activeContact].orgURL =
-      payload.links.find((l) => l.type === "website")?.value || "";
-    newContacts[activeContact].orgCity =
-      payload.locations.find(() => true)?.geonames_details?.name || "";
-    newContacts[activeContact].orgCountry =
-      payload.locations.find(() => true)?.geonames_details?.country_name || "";
+    newContacts[activeContact] = { ...newContacts[activeContact], ...patch };
     updateContacts(newContacts);
   }
 
@@ -216,9 +208,7 @@ const ContactTab = ({
                       handleClear={(key) => updateContact(key)("")}
                       updateContactEvent={(key) => updateContactEvent(key)}
                       updateContact={(key) => updateContact(key)}
-                      updateContactRor={(payload) =>
-                        updateOrgFromRor(payload, language)
-                      }
+                      updateContactFields={updateContactFields}
                       updateContactOrcid={(payload) =>
                         updateIndFromOrcid(payload)
                       }
