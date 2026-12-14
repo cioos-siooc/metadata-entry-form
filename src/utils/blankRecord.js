@@ -56,6 +56,13 @@ const blankContact = {
   orgCity: "",
   orgCountry: "",
   orgRor: "",
+  // Organization from the cioos-commons list; the org* fields above are its copy.
+  orgSlug: "",
+  // Request for an organization the list does not have yet, until it is decided.
+  orgRequestId: "",
+  // Lab, department, branch or program within the organization.
+  orgSubunitEn: "",
+  orgSubunitFr: "",
   indPosition: "",
   indEmail: "",
   indOrcid: "",

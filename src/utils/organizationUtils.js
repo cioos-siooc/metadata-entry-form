@@ -1,173 +1,355 @@
 /**
- * Generate a URL-friendly slug from a string.
- * Ported from standardize_string in firebase_to_xml/firebase_to_xml/organizations.py
+ * Organizations on contacts. The list comes from cioos-commons, mirrored in the
+ * database as `organizationsIndex/<slug>` (entry shape: buildIndexEntry in
+ * firebase-functions/functions/organizationRecords.js) and `organizations/<slug>`
+ * (the full record). A contact links to it with `orgSlug`; its other `org*` fields
+ * are a copy of the record, so the XML conversion and published records do not
+ * depend on the list.
  */
-export function slugify(text) {
-  if (!text) return "";
 
-  return text
-    .toString()
-    .normalize("NFKD") // Remove accents
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9\s]/g, "-") // Replace non-alphanumeric with '-'
-    .trim()
-    .replace(/\s+/g, "-") // Replace spaces with '-'
-    .replace(/-+/g, "-") // Replace multiple '-' with single '-'
+const normalize = (value) =>
+  String(value || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/^-+|-+$/g, ""); // Remove leading/trailing '-'
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const STOPWORDS = new Set(
+  "of and the for in a an du de le la les des et un une en or at".split(" "),
+);
+
+const words = (value) =>
+  normalize(value)
+    .split(" ")
+    .filter((w) => w.length > 1 && !STOPWORDS.has(w));
+
+/** The entry a slug leads to: merged records resolve to their target, rejected ones to nothing. */
+export function liveEntry(index, slug, depth = 0) {
+  const entry = index?.[slug];
+  if (!entry || depth > 5) return null;
+  if (entry.state === "merged" && entry.mergedInto)
+    return liveEntry(index, entry.mergedInto, depth + 1);
+  if (entry.state === "rejected") return null;
+  return entry;
+}
+
+function scoreEntry(entry, query, queryWords) {
+  let best = 0;
+  (entry.names || []).forEach((name) => {
+    const n = normalize(name);
+    if (!n) return;
+    if (n === query) best = Math.max(best, 100);
+    else if (n.startsWith(query)) best = Math.max(best, 70);
+    else if (n.includes(query)) best = Math.max(best, 50);
+    else {
+      const nameWords = new Set(words(name));
+      const shared = queryWords.filter((w) => nameWords.has(w)).length;
+      if (shared && shared === queryWords.length) best = Math.max(best, 40);
+      else if (shared >= 2) best = Math.max(best, 10 * shared);
+    }
+  });
+  if ((entry.acronyms || []).some((a) => normalize(a) === query))
+    best = Math.max(best, 90);
+  return best;
 }
 
 /**
- * Match a free-text organization name against the registry.
- * Searches EN/FR names and accepted name variants.
+ * Organizations matching `query`, best first. Among equal matches approved
+ * organizations come first; a merged record's names lead to the record it was
+ * merged into.
  */
-export function findMatchingOrganization(name, organizations) {
-  if (!name || !organizations) return null;
-
-  const searchName = name.toLowerCase().trim();
-  const orgs = Object.values(organizations);
-
-  // 1. Exact match on EN or FR name
-  let match = orgs.find(
-    (o) =>
-      o.orgNameEn?.toLowerCase() === searchName ||
-      o.orgNameFr?.toLowerCase() === searchName
-  );
-
-  if (match) return match;
-
-  // 2. Match in accepted names
-  match = orgs.find((o) =>
-    o.orgAcceptedNames?.some((variant) => variant.toLowerCase() === searchName)
-  );
-
-  if (match) return match;
-
-  // 3. Slug match
-  const searchSlug = slugify(name);
-  match = orgs.find((o) => o.orgSlug === searchSlug);
-
-  return match || null;
+export function searchOrganizations(index, query, limit = 20) {
+  const q = normalize(query);
+  if (!index || !q) return [];
+  const queryWords = words(query);
+  const best = new Map();
+  Object.keys(index).forEach((slug) => {
+    const target = liveEntry(index, slug);
+    if (!target) return;
+    const score = scoreEntry(index[slug], q, queryWords);
+    if (score > (best.get(target.slug)?.score || 0))
+      best.set(target.slug, { entry: target, score });
+  });
+  return [...best.values()]
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.entry.approved) - Number(a.entry.approved) ||
+        a.entry.display.localeCompare(b.entry.display),
+    )
+    .slice(0, limit)
+    .map(({ entry }) => entry);
 }
 
+export function organizationLabel(entry, language) {
+  if (!entry) return "";
+  return (language === "fr" ? entry.labelFr : entry.labelEn) || entry.display;
+}
+
+/** The contact fields an organization fills in, in the form's current language. */
+export function contactPatchFromEntry(entry, language) {
+  return {
+    orgSlug: entry.slug,
+    orgRequestId: "",
+    orgName: organizationLabel(entry, language),
+    orgURL: entry.website || "",
+    orgRor: entry.ror || "",
+    orgCity: entry.city || "",
+    orgCountry: entry.country || "",
+    orgEmail: entry.email || "",
+  };
+}
+
+/** The contact fields a ROR record fills in (ROR API v2 response). */
+export function contactPatchFromRor(ror, language) {
+  const names = ror.names || [];
+  const location = (ror.locations || []).find(
+    (l) => l.geonames_details,
+  )?.geonames_details;
+  return {
+    orgRor: ror.id,
+    orgName:
+      names.find((n) => n.lang === language && n.types?.includes("label"))
+        ?.value ||
+      names.find((n) => n.types?.includes("ror_display"))?.value ||
+      names[0]?.value ||
+      "",
+    orgURL: (ror.links || []).find((l) => l.type === "website")?.value || "",
+    orgCity: location?.name || "",
+    orgCountry: location?.country_name || "",
+  };
+}
+
+/** A new-organization request prefilled from a ROR record (ROR API v2 response). */
+export function draftFromRor(ror) {
+  const names = ror.names || [];
+  const label = (lang) =>
+    names.find((n) => n.lang === lang && n.types?.includes("label"))?.value;
+  const display = names.find((n) => n.types?.includes("ror_display"))?.value;
+  const location = (ror.locations || [])[0]?.geonames_details || {};
+  return {
+    ...blankOrganizationDraft(),
+    ror: ror.id || "",
+    nameEn: label("en") || display || "",
+    nameFr: label("fr") || "",
+    acronym: names.find((n) => n.types?.includes("acronym"))?.value || "",
+    website: (ror.links || []).find((l) => l.type === "website")?.value || "",
+    city: location.name || "",
+    country: location.country_name || "",
+  };
+}
+
+/** The list entry for a ROR id, if the list has that organization. */
+export function entryForRor(index, rorId) {
+  if (!index || !rorId) return null;
+  const slug = Object.keys(index).find((s) => index[s].ror === rorId);
+  return slug ? liveEntry(index, slug) : null;
+}
+
+const COMPARED_FIELDS = ["orgURL", "orgRor", "orgCity", "orgCountry"];
+
 /**
- * Identify likely organization matches for a free-form or unrecognized name.
- *
- * This uses a heuristic, token-based scoring approach rather than traditional
- * string distance. It extracts:
- *   - Acronyms (e.g. "DFO", "CSA") as strong identity signals
- *   - Content words with stopwords and domain-generic terms removed
- *
- * Each registry organization is scored based on:
- *   - Shared acronyms (highest weight)
- *   - Overlap of meaningful content words across English, French, and aliases
- *
- * Results are ranked by score and the top candidates are returned with a brief,
- * human-readable explanation of the strongest matching signal.
- *
- * Note: This is not edit-distance fuzzy matching; it is designed for
- * explainable, domain-aware matching of organization names.
+ * Where a contact stands against the list:
+ * - `none`: no organization at all (an individual only);
+ * - `text`: typed by hand, not linked;
+ * - `requested`: waiting on a request for a new organization;
+ * - `missing`: linked to a slug the list does not have;
+ * - `merged`: linked to a record merged into `entry`;
+ * - `rejected`: linked to a record a reviewer found is not an organization;
+ * - `outdated`: linked, but its copied fields differ from the record;
+ * - `linked`: linked and up to date.
  */
-export function findFuzzyCandidates(name, organizations) {
-  if (!name || !organizations) return [];
-
-  const STOPWORDS = new Set([
-    'of', 'and', 'the', 'for', 'in', 'a', 'an', 'du', 'de', 'le', 'la', 'les', 'des', 'et', 'un', 'une', 'en', 'or',
-  ]);
-
-  const FILLER = new Set([
-    'canada', 'department', 'ministry', 'office', 'government', 'region', 'regional', 'national', 'federal',
-    'provincial', 'institute', 'foundation', 'centre', 'center', 'society', 'association', 'organization',
-    'organisation', 'agency', 'bureau', 'division', 'branch', 'section', 'program', 'programme', 'project',
-    'network', 'committee', 'council', 'board', 'authority', 'commission', 'service', 'services', 'science',
-    'sciences', 'research', 'laboratory', 'lab', 'group', 'unit', 'team',
-  ]);
-
-  const normalize = (s) =>
-    s.toLowerCase()
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-  const contentWords = (s) =>
-    normalize(s)
-      .split(' ')
-      .filter(t => t.length > 1 && !STOPWORDS.has(t) && !FILLER.has(t));
-
-  const extractAcronyms = (s) => {
-    const set = new Set();
-
-    const parenRe = /\(([A-Z]{2,})\)/g;
-    let m;
-    while ((m = parenRe.exec(s)) !== null) set.add(m[1].toLowerCase());
-
-    for (const token of s.match(/\b[A-Z]{2,}\b/g) || []) {
-      set.add(token.toLowerCase());
-    }
-
-    const words = contentWords(s);
-    if (words.length >= 3) {
-      const derived = words.map(w => w[0]).join('');
-      if (derived.length >= 3) set.add(derived);
-    }
-
-    return set;
-  };
-
-  const jaccard = (a, b) => {
-    const intersection = [...a].filter(x => b.has(x)).length;
-    const union = new Set([...a, ...b]).size;
-    return union ? intersection / union : 0;
-  };
-
-  const nameWords = new Set(contentWords(name));
-  const nameAcronyms = extractAcronyms(name);
-  const candidates = [];
-
-  for (const org of Object.values(organizations)) {
-    const orgTexts = [org.orgNameEn, org.orgNameFr, ...(org.orgAcceptedNames || [])].filter(Boolean);
-
-    let score = 0;
-    const reasons = [];
-
-    const orgAcronyms = new Set();
-    const orgWordUnion = new Set();
-
-    for (const text of orgTexts) {
-      for (const a of extractAcronyms(text)) orgAcronyms.add(a);
-      for (const w of contentWords(text)) orgWordUnion.add(w);
-    }
-
-    const sharedAcronyms = [...nameAcronyms].filter(a => orgAcronyms.has(a));
-    if (sharedAcronyms.length) {
-      score += sharedAcronyms.length * 10;
-      reasons.push(`shared acronym: ${sharedAcronyms.map(a => a.toUpperCase()).join(', ')}`);
-    }
-
-    const sharedWords = [...nameWords].filter(w => orgWordUnion.has(w));
-    if (sharedWords.length >= 2) {
-      score += sharedWords.length * 3;
-      reasons.push(`${sharedWords.length} content words in common`);
-      // Jaccard as a tiebreaker only when meaningful word overlap already exists
-      score += jaccard(nameWords, orgWordUnion) * 5;
-    }
-
-    if (score > 0) {
-      candidates.push({
-        org,
-        score,
-        reasons,
-      });
-    }
+export function contactOrganizationStatus(contact, index, language) {
+  if (!contact) return { status: "none" };
+  if (contact.orgSlug) {
+    if (!index) return { status: "linked" };
+    const own = index[contact.orgSlug];
+    if (!own) return { status: "missing" };
+    if (own.state === "rejected") return { status: "rejected", entry: own };
+    const entry = liveEntry(index, contact.orgSlug);
+    if (!entry) return { status: "missing" };
+    if (entry.slug !== contact.orgSlug) return { status: "merged", entry };
+    const patch = contactPatchFromEntry(entry, language);
+    const nameKnown = [entry.labelEn, entry.labelFr, entry.display].includes(
+      contact.orgName,
+    );
+    const outdated =
+      !nameKnown ||
+      COMPARED_FIELDS.some((key) => (contact[key] || "") !== patch[key]);
+    return { status: outdated ? "outdated" : "linked", entry };
   }
+  if (contact.orgRequestId) return { status: "requested" };
+  if (contact.orgName) return { status: "text" };
+  return { status: "none" };
+}
 
-  return candidates
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map(c => ({
-      ...c,
-      reason: c.reasons.join('; '),
-    }));
+/**
+ * Why `record` cannot be published yet: every contact with an organization must be
+ * linked to an approved organization of the list.
+ */
+export function organizationsBlockingPublication(record, index) {
+  const problems = [];
+  (record?.contacts || []).forEach((contact, position) => {
+    if (!contact.orgName && !contact.orgSlug && !contact.orgRequestId) return;
+    const name = contact.orgName || contact.orgSlug;
+    if (!contact.orgSlug) {
+      problems.push({
+        position,
+        name,
+        reason: contact.orgRequestId ? "requested" : "unlinked",
+      });
+      return;
+    }
+    const entry = liveEntry(index, contact.orgSlug);
+    if (!entry) problems.push({ position, name, reason: "unknown" });
+    else if (entry.slug !== contact.orgSlug)
+      problems.push({ position, name, reason: "merged" });
+    else if (!entry.approved)
+      problems.push({ position, name, slug: entry.slug, reason: "unapproved" });
+  });
+  return problems;
+}
+
+/**
+ * The flat fields the request dialog and the review page edit. A request is stored
+ * in this shape; `editsFromDraft` turns it back into record fields.
+ */
+export function blankOrganizationDraft() {
+  return {
+    nameEn: "",
+    nameFr: "",
+    acronym: "",
+    aliases: "",
+    website: "",
+    email: "",
+    address: "",
+    city: "",
+    country: "",
+    ror: "",
+    logoUrlEn: "",
+    logoUrlFr: "",
+    descriptionEn: "",
+    descriptionFr: "",
+  };
+}
+
+const byType = (record, type) =>
+  (record.names || []).filter((n) => (n.types || []).includes(type));
+
+export function draftFromRecord(record) {
+  const labels = byType(record, "label");
+  const display = byType(record, "ror_display")[0]?.value || "";
+  const localized = (list, lang) =>
+    (list || []).find((l) => l.lang === lang)?.value || "";
+  const neutral = labels.find((n) => n.lang === null)?.value;
+  const location = record.locations?.[0]?.geonames_details || {};
+  const logos = record.cioos?.logos || [];
+  return {
+    ...blankOrganizationDraft(),
+    nameEn: labels.find((n) => n.lang === "en")?.value || neutral || display,
+    nameFr: labels.find((n) => n.lang === "fr")?.value || "",
+    acronym: byType(record, "acronym")
+      .map((n) => n.value)
+      .join(", "),
+    aliases: byType(record, "alias")
+      .map((n) => n.value)
+      .join("\n"),
+    website:
+      (record.links || []).find((l) => l.type === "website")?.value || "",
+    email: record.cioos?.email || "",
+    address: record.cioos?.address || "",
+    city: location.name || "",
+    country: location.country_name || "",
+    ror: record.ror || "",
+    logoUrlEn: localized(logos, "en") || localized(logos, null),
+    logoUrlFr: localized(logos, "fr"),
+    descriptionEn:
+      localized(record.cioos?.descriptions, "en") ||
+      localized(record.cioos?.descriptions, null),
+    descriptionFr: localized(record.cioos?.descriptions, "fr"),
+  };
+}
+
+const list = (text, separator) => [
+  ...new Set(
+    String(text || "")
+      .split(separator)
+      .map((v) => v.trim())
+      .filter(Boolean),
+  ),
+];
+
+const localizedPair = (en, fr) => {
+  const enValue = String(en || "").trim();
+  const frValue = String(fr || "").trim();
+  if (enValue && !frValue) return [{ value: enValue, lang: null }];
+  return [
+    ...(enValue ? [{ value: enValue, lang: "en" }] : []),
+    ...(frValue ? [{ value: frValue, lang: "fr" }] : []),
+  ];
+};
+
+/**
+ * The record fields a reviewer's edited draft changes (the `edits` of the
+ * reviewOrganization function). Identifiers and fields the form does not edit
+ * (GeoNames ids, wikipedia link, ROR types) are kept from `record`.
+ */
+export function editsFromDraft(draft, record) {
+  const nameEn = draft.nameEn.trim();
+  const nameFr = draft.nameFr.trim();
+  const names = [];
+  if (nameEn && nameFr && nameEn !== nameFr) {
+    names.push({ value: nameEn, types: ["ror_display", "label"], lang: "en" });
+    names.push({ value: nameFr, types: ["label"], lang: "fr" });
+  } else {
+    names.push({
+      value: nameEn || nameFr,
+      types: ["ror_display", "label"],
+      lang: null,
+    });
+  }
+  list(draft.acronym, ",").forEach((value) =>
+    names.push({ value, types: ["acronym"], lang: null }),
+  );
+  list(draft.aliases, "\n").forEach((value) =>
+    names.push({ value, types: ["alias"], lang: null }),
+  );
+
+  const before = draftFromRecord(record);
+  const sameLocation =
+    before.city === draft.city.trim() &&
+    before.country === draft.country.trim();
+  const locations = sameLocation
+    ? record.locations || []
+    : draft.city.trim() || draft.country.trim()
+      ? [
+          {
+            geonames_id: null,
+            geonames_details: {
+              name: draft.city.trim() || null,
+              ...(draft.country.trim()
+                ? { country_name: draft.country.trim() }
+                : {}),
+            },
+          },
+        ]
+      : [];
+
+  const website = draft.website.trim();
+  return {
+    names,
+    locations,
+    links: [
+      ...(website ? [{ type: "website", value: website }] : []),
+      ...(record.links || []).filter((l) => l.type !== "website"),
+    ],
+    cioos: {
+      email: draft.email.trim() || null,
+      address: draft.address.trim() || null,
+      logos: localizedPair(draft.logoUrlEn, draft.logoUrlFr),
+      descriptions: localizedPair(draft.descriptionEn, draft.descriptionFr),
+    },
+  };
 }

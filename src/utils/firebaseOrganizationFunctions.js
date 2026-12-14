@@ -1,104 +1,72 @@
-import { getDatabase, ref, onValue, set, update, push, remove } from "firebase/database";
+import { useEffect, useState } from "react";
+import { getDatabase, ref, onValue, push, set } from "firebase/database";
 import firebase from "../firebase";
 
 /**
- * Listen to all approved organizations
+ * Read access to the organization list (`organizationsIndex`, `organizations`,
+ * `organizationsMeta`) and to new-organization requests (`organizationRequests`).
+ * The list is written only by the organization Cloud Functions; the only thing the
+ * form writes itself is a new request.
  */
-export function listenToOrganizations(callback) {
-  const database = getDatabase(firebase);
-  const orgsRef = ref(database, "organizations");
-  return onValue(orgsRef, (snapshot) => {
-    callback(snapshot.val() || {});
-  });
+
+const EMPTY = Object.freeze({});
+
+/** The value at `path`, kept current; `undefined` while loading, `fallback` when absent. */
+function useValue(path, fallback) {
+  const [value, setValue] = useState(undefined);
+  useEffect(() => {
+    if (!path) {
+      setValue(undefined);
+      return undefined;
+    }
+    return onValue(
+      ref(getDatabase(firebase), path),
+      (snapshot) => setValue(snapshot.val() ?? fallback),
+      () => setValue(fallback),
+    );
+  }, [path, fallback]);
+  return value;
+}
+
+/** Every organization's index entry by slug; `undefined` while loading. */
+export function useOrganizationsIndex() {
+  return useValue("organizationsIndex", EMPTY);
+}
+
+/** The full record of one organization. */
+export function useOrganizationRecord(slug) {
+  return useValue(slug ? `organizations/${slug}` : null, null);
+}
+
+/** Last sync with cioos-commons: `{ commit, syncedAt }`. */
+export function useOrganizationsMeta() {
+  return useValue("organizationsMeta", EMPTY);
+}
+
+/** One request, readable by anyone signed in who has its id. */
+export function useOrganizationRequest(requestId) {
+  return useValue(requestId ? `organizationRequests/${requestId}` : null, null);
+}
+
+/** Every request; only reviewers and admins can read the whole list. */
+export function useOrganizationRequests(enabled = true) {
+  return useValue(enabled ? "organizationRequests" : null, EMPTY);
 }
 
 /**
- * Create a new organization
+ * Ask for an organization the list does not have. `draft` is the flat shape of
+ * `blankOrganizationDraft()`. Returns the request id, which the contact keeps as
+ * `orgRequestId` until a reviewer decides.
  */
-export function createOrganization(orgSlug, orgData) {
-  const database = getDatabase(firebase);
-  return set(ref(database, `organizations/${orgSlug}`), orgData);
-}
-
-/**
- * Update an existing organization
- */
-export function updateOrganization(orgSlug, orgData) {
-  const database = getDatabase(firebase);
-  return update(ref(database, `organizations/${orgSlug}`), orgData);
-}
-
-/**
- * Delete an organization
- */
-export function deleteOrganization(orgSlug) {
-  const database = getDatabase(firebase);
-  return remove(ref(database, `organizations/${orgSlug}`));
-}
-
-/**
- * Submit a request for a new organization
- */
-export function submitOrganizationRequest(requestData) {
-  const database = getDatabase(firebase);
-  const requestsRef = ref(database, "organizationRequests");
-  return push(requestsRef, {
-    ...requestData,
-    requestedAt: new Date().toISOString(),
+export async function submitOrganizationRequest(draft, user, region) {
+  const requestRef = push(ref(getDatabase(firebase), "organizationRequests"));
+  await set(requestRef, {
+    ...draft,
     status: "pending",
+    region,
+    requestedBy: user.uid,
+    requestedByEmail: user.email || "",
+    requestedAt: new Date().toISOString(),
   });
-}
-
-/**
- * Listen to all organization requests (for admin)
- */
-export function listenToOrganizationRequests(callback) {
-  const database = getDatabase(firebase);
-  const requestsRef = ref(database, "organizationRequests");
-  return onValue(requestsRef, (snapshot) => {
-    callback(snapshot.val() || {});
-  });
-}
-
-/**
- * Approve an organization request
- */
-export async function approveOrganizationRequest(requestId, requestData, orgSlug, adminEmail) {
-  const database = getDatabase(firebase);
-  
-  const orgData = {
-    orgNameEn: requestData.orgNameEn,
-    orgNameFr: requestData.orgNameFr,
-    orgSlug,
-    orgLogoEn: requestData.orgLogoEn || "",
-    orgLogoFr: requestData.orgLogoFr || "",
-    orgAcceptedNames: requestData.orgAcceptedNames || [],
-    orgEmail: requestData.orgEmail || "",
-    orgURL: requestData.orgURL || "",
-    orgAddress: requestData.orgAddress || "",
-    orgCity: requestData.orgCity || "",
-    orgCountry: requestData.orgCountry || "",
-    orgRor: requestData.orgRor || "",
-    status: "approved",
-    approvedBy: adminEmail,
-    approvedAt: new Date().toISOString(),
-  };
-
-  const updates = {};
-  updates[`organizations/${orgSlug}`] = orgData;
-  updates[`organizationRequests/${requestId}/status`] = "approved";
-  updates[`organizationRequests/${requestId}/approvedAt`] = orgData.approvedAt;
-
-  return update(ref(database), updates);
-}
-
-/**
- * Reject an organization request
- */
-export function rejectOrganizationRequest(requestId, reviewNote) {
-  const database = getDatabase(firebase);
-  return update(ref(database, `organizationRequests/${requestId}`), {
-    status: "rejected",
-    reviewNote,
-  });
+  return requestRef.key;
 }
