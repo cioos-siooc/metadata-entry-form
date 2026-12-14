@@ -5,6 +5,8 @@ Results live at `{region}/users/{uid}/records/{rid}/qa`:
                                   carries its own `suggested` fix, applied one at a time in the UI
   statuses/{findingId}                       — {status, note}, written by reviewers in the UI
 A record whose inputHash is unchanged is skipped; rejected findings are never written back.
+Collection findings (`collection_link`) come from the same review, given the index of every
+region's Collections (`collection_check`).
 The hash covers what the reviewer reads (`to_package`) and the reviewer's shipped code, so
 saves that only touch bookkeeping, and reviewer commits outside the package, re-review nothing.
 """
@@ -27,6 +29,8 @@ from firebase_functions import https_fn
 from cioos_metadata_reviewer.agents import cache as llm_cache
 from cioos_metadata_reviewer.firebase import to_package, to_patch
 from cioos_metadata_reviewer.review import review_record
+
+from collection_check import collection_index
 
 REVIEWED_STATUSES = ("submitted", "published")
 # Records reviewed at once by review_region. Each is mostly waiting on the network; 8 keeps
@@ -151,7 +155,9 @@ def review_one(region, uid, rid, rec, force=False):
     if not needs_review(region, uid, rid, rec, force):
         return {**qa, "checked": mark_checked(region, uid, rid)}
     h = input_hash(region, uid, rid, rec)
-    raw = asyncio.run(review_record(region, uid, rid, rec))
+    raw = asyncio.run(
+        review_record(region, uid, rid, rec, collections=collection_index())
+    )
     data = {region: {"users": {uid: {"records": {rid: rec}}}}}
     patched = (
         to_patch(raw, data)

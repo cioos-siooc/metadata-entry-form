@@ -10,11 +10,14 @@ import types
 
 # --- stub the reviewer package -------------------------------------------------------------
 calls = []  # record ids the fake reviewer was asked about; tests clear it in their fixture
+collections_seen = []  # the `collections` index each call was given; cleared like `calls`
+extra_findings = []  # raw findings a test wants the fake reviewer to add (e.g. Collection ones)
 
 
-async def _fake_review_record(region, uid, rid, rec):
+async def _fake_review_record(region, uid, rid, rec, collections=None):
     calls.append(rid)
-    return [{"id": "a"}, {"id": "b"}]
+    collections_seen.append(collections)
+    return [{"id": "a"}, {"id": "b"}, *extra_findings]
 
 
 def _fake_to_patch(raw, data):
@@ -23,7 +26,11 @@ def _fake_to_patch(raw, data):
     ((rid, _),) = u["records"].items()
     qa = {
         "generated": "now",
-        "findings": [{"id": f["id"], "suggested": {"title": f["id"]}} for f in raw],
+        "findings": [
+            {"id": f["id"], "suggested": {"title": f["id"]}}
+            | ({"agent": f["agent"]} if "agent" in f else {})
+            for f in raw
+        ],
         "suggested": {
             "title": "b"
         },  # record-wide merge, includes the rejected finding's fix
