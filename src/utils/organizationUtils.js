@@ -97,6 +97,7 @@ export function contactPatchFromEntry(entry, language) {
     orgURL: entry.website || "",
     orgRor: entry.ror || "",
     orgCity: entry.city || "",
+    orgProvince: entry.province || "",
     orgCountry: entry.country || "",
     orgEmail: entry.email || "",
   };
@@ -118,6 +119,7 @@ export function contactPatchFromRor(ror, language) {
       "",
     orgURL: (ror.links || []).find((l) => l.type === "website")?.value || "",
     orgCity: location?.name || "",
+    orgProvince: location?.country_subdivision_name || "",
     orgCountry: location?.country_name || "",
   };
 }
@@ -127,16 +129,21 @@ export function draftFromRor(ror) {
   const names = ror.names || [];
   const label = (lang) =>
     names.find((n) => n.lang === lang && n.types?.includes("label"))?.value;
-  const display = names.find((n) => n.types?.includes("ror_display"))?.value;
+  const displayName = names.find((n) => n.types?.includes("ror_display"));
+  const displayLanguage = displayName?.lang || "";
+  const display = displayName?.value || "";
   const location = (ror.locations || [])[0]?.geonames_details || {};
   return {
     ...blankOrganizationDraft(),
     ror: ror.id || "",
-    nameEn: label("en") || display || "",
-    nameFr: label("fr") || "",
+    nameEn: label("en") || (displayLanguage === "fr" ? "" : display),
+    nameFr: label("fr") || (displayLanguage === "fr" ? display : ""),
+    displayLanguage,
+    languages: labelLanguages(names),
     acronym: names.find((n) => n.types?.includes("acronym"))?.value || "",
     website: (ror.links || []).find((l) => l.type === "website")?.value || "",
     city: location.name || "",
+    province: location.country_subdivision_name || "",
     country: location.country_name || "",
   };
 }
@@ -148,7 +155,13 @@ export function entryForRor(index, rorId) {
   return slug ? liveEntry(index, slug) : null;
 }
 
-const COMPARED_FIELDS = ["orgURL", "orgRor", "orgCity", "orgCountry"];
+const COMPARED_FIELDS = [
+  "orgURL",
+  "orgRor",
+  "orgCity",
+  "orgProvince",
+  "orgCountry",
+];
 
 /**
  * Where a contact stands against the list:
@@ -216,16 +229,50 @@ export function organizationsBlockingPublication(record, index) {
  * The flat fields the request dialog and the review page edit. A request is stored
  * in this shape; `editsFromDraft` turns it back into record fields.
  */
+/** Languages offered for `cioos.languages`; add more here to offer them. */
+export const ORGANIZATION_LANGUAGES = [
+  { code: "en", en: "English", fr: "Anglais" },
+  { code: "fr", en: "French", fr: "Français" },
+];
+
+/** The languages of an organization's official names (its `label` names). */
+function labelLanguages(names) {
+  return [
+    ...new Set(
+      names
+        .filter((n) => (n.types || []).includes("label") && n.lang)
+        .map((n) => n.lang),
+    ),
+  ];
+}
+
+/**
+ * The official name used as the display name and to build the default slug: the
+ * one in the display language (ROR's, or the record's) when known, otherwise
+ * English, or whichever single name there is.
+ */
+export function primaryName(draft) {
+  const nameEn = (draft.nameEn || "").trim();
+  const nameFr = (draft.nameFr || "").trim();
+  if (draft.displayLanguage === "fr" && nameFr) return nameFr;
+  return nameEn || nameFr;
+}
+
 export function blankOrganizationDraft() {
   return {
     nameEn: "",
     nameFr: "",
+    // Language of the display name (ROR's `ror_display`); "" when not known.
+    displayLanguage: "",
+    // Languages the organization works in (cioos-commons `cioos.languages`).
+    languages: [],
     acronym: "",
     aliases: "",
     website: "",
     email: "",
     address: "",
     city: "",
+    province: "",
     country: "",
     ror: "",
     logoUrlEn: "",
@@ -240,7 +287,9 @@ const byType = (record, type) =>
 
 export function draftFromRecord(record) {
   const labels = byType(record, "label");
-  const display = byType(record, "ror_display")[0]?.value || "";
+  const displayName = byType(record, "ror_display")[0];
+  const displayLanguage = displayName?.lang || "";
+  const display = displayName?.value || "";
   const localized = (list, lang) =>
     (list || []).find((l) => l.lang === lang)?.value || "";
   const neutral = labels.find((n) => n.lang === null)?.value;
@@ -248,8 +297,14 @@ export function draftFromRecord(record) {
   const logos = record.cioos?.logos || [];
   return {
     ...blankOrganizationDraft(),
-    nameEn: labels.find((n) => n.lang === "en")?.value || neutral || display,
-    nameFr: labels.find((n) => n.lang === "fr")?.value || "",
+    nameEn:
+      labels.find((n) => n.lang === "en")?.value ||
+      (displayLanguage === "fr" ? "" : neutral || display),
+    nameFr:
+      labels.find((n) => n.lang === "fr")?.value ||
+      (displayLanguage === "fr" ? display : ""),
+    displayLanguage,
+    languages: record.cioos?.languages || labelLanguages(record.names || []),
     acronym: byType(record, "acronym")
       .map((n) => n.value)
       .join(", "),
@@ -261,6 +316,7 @@ export function draftFromRecord(record) {
     email: record.cioos?.email || "",
     address: record.cioos?.address || "",
     city: location.name || "",
+    province: location.country_subdivision_name || "",
     country: location.country_name || "",
     ror: record.ror || "",
     logoUrlEn: localized(logos, "en") || localized(logos, null),
@@ -301,8 +357,11 @@ export function editsFromDraft(draft, record) {
   const nameFr = draft.nameFr.trim();
   const names = [];
   if (nameEn && nameFr && nameEn !== nameFr) {
-    names.push({ value: nameEn, types: ["ror_display", "label"], lang: "en" });
-    names.push({ value: nameFr, types: ["label"], lang: "fr" });
+    const frFirst = primaryName(draft) === nameFr;
+    const en = { value: nameEn, types: ["label"], lang: "en" };
+    const fr = { value: nameFr, types: ["label"], lang: "fr" };
+    const [first, second] = frFirst ? [fr, en] : [en, fr];
+    names.push({ ...first, types: ["ror_display", "label"] }, second);
   } else {
     names.push({
       value: nameEn || nameFr,
@@ -318,20 +377,23 @@ export function editsFromDraft(draft, record) {
   );
 
   const before = draftFromRecord(record);
+  const city = draft.city.trim();
+  const province = (draft.province || "").trim();
+  const country = draft.country.trim();
   const sameLocation =
-    before.city === draft.city.trim() &&
-    before.country === draft.country.trim();
+    before.city === city &&
+    before.province === province &&
+    before.country === country;
   const locations = sameLocation
     ? record.locations || []
-    : draft.city.trim() || draft.country.trim()
+    : city || province || country
       ? [
           {
             geonames_id: null,
             geonames_details: {
-              name: draft.city.trim() || null,
-              ...(draft.country.trim()
-                ? { country_name: draft.country.trim() }
-                : {}),
+              name: city || null,
+              ...(province ? { country_subdivision_name: province } : {}),
+              ...(country ? { country_name: country } : {}),
             },
           },
         ]
@@ -350,6 +412,34 @@ export function editsFromDraft(draft, record) {
       address: draft.address.trim() || null,
       logos: localizedPair(draft.logoUrlEn, draft.logoUrlFr),
       descriptions: localizedPair(draft.descriptionEn, draft.descriptionFr),
+      languages: draft.languages || [],
     },
   };
+}
+
+/** cioos-commons' slug pattern (`organization.schema.json`). */
+export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * The default slug for an organization name. Same rule as `slugify` in
+ * firebase-functions/functions/organizationRecords.js (cioos-commons#31); a test
+ * keeps the two in step.
+ */
+export function slugify(name) {
+  let s = String(name || "");
+  s = s.replace(/\s*\([^)]*\)/g, " ");
+  s = s.replace(
+    /(,?\s+(inc|incorporated|ltd|limited|ltee|ltée|llc|corp)\.?)+\s*$/i,
+    "",
+  );
+  s = s.replace(/^\s*the\s+/i, "");
+  s = s.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  s = s.toLowerCase().replace(/&/g, " and ");
+  s = s.replace(/[’'ʻ`]/g, "");
+  return s
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 100)
+    .replace(/-$/, "");
 }

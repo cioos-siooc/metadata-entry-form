@@ -47,7 +47,10 @@ import {
   editsFromDraft,
   liveEntry,
   organizationLabel,
+  primaryName,
   searchOrganizations,
+  slugify,
+  SLUG_PATTERN,
 } from "../../utils/organizationUtils";
 import { loadRegionRecords } from "../../utils/firebaseRecordFunctions";
 
@@ -302,7 +305,8 @@ function RequestReviewDialog({
     ...request,
   });
   const [mode, setMode] = useState("create");
-  const [slug, setSlug] = useState("");
+  // null until the reviewer edits it: the slug follows the official name till then.
+  const [slugInput, setSlugInput] = useState(null);
   const [aliasOf, setAliasOf] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -318,6 +322,10 @@ function RequestReviewDialog({
     [request, index],
   );
 
+  const slug = slugInput ?? slugify(primaryName(draft));
+  const slugTaken = Boolean(index?.[slug]);
+  const slugValid = SLUG_PATTERN.test(slug) && !slugTaken;
+
   const submit = async () => {
     setBusy(true);
     setError("");
@@ -326,7 +334,7 @@ function RequestReviewDialog({
         region,
         requestId,
         action: mode,
-        slug: mode === "create" ? slug || undefined : aliasOf,
+        slug: mode === "create" ? slug : aliasOf,
         edits:
           mode === "create" ? editsFromDraft(draft, EMPTY_RECORD) : undefined,
         note: mode === "reject" ? note : undefined,
@@ -340,7 +348,7 @@ function RequestReviewDialog({
   };
 
   const ready =
-    (mode === "create" && draftIsValid(draft)) ||
+    (mode === "create" && slugValid && draftIsValid(draft)) ||
     (mode === "alias" && aliasOf) ||
     mode === "reject";
 
@@ -378,23 +386,37 @@ function RequestReviewDialog({
         </Tabs>
         {mode === "create" && (
           <>
+            <TextField
+              fullWidth
+              required
+              sx={{ mb: 2 }}
+              label={<I18n en="Identifier (slug)" fr="Identifiant (slug)" />}
+              value={slug}
+              onChange={(e) => setSlugInput(e.target.value)}
+              error={!slugValid}
+              helperText={
+                slugTaken ? (
+                  <I18n
+                    en="Another organization already uses this identifier."
+                    fr="Une autre organisation utilise déjà cet identifiant."
+                  />
+                ) : !SLUG_PATTERN.test(slug) ? (
+                  <I18n
+                    en="Required: lowercase letters, digits and single hyphens only, e.g. hakai-institute."
+                    fr="Obligatoire : lettres minuscules, chiffres et traits d'union simples seulement, p. ex. hakai-institute."
+                  />
+                ) : (
+                  <I18n
+                    en="Built from the main official name; edit it if needed. It cannot change once the organization is approved."
+                    fr="Construit à partir du nom officiel principal; modifiez-le au besoin. Il ne peut plus changer une fois l'organisation approuvée."
+                  />
+                )
+              }
+            />
             <OrganizationFormFields
               values={draft}
               onChange={(changes) => setDraft((d) => ({ ...d, ...changes }))}
               showDetails
-            />
-            <TextField
-              fullWidth
-              sx={{ mt: 2 }}
-              label={<I18n en="Identifier (slug)" fr="Identifiant (slug)" />}
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              helperText={
-                <I18n
-                  en="Leave empty to build it from the official name. It cannot change once the organization is approved."
-                  fr="Laissez vide pour le construire à partir du nom officiel. Il ne peut plus changer une fois l'organisation approuvée."
-                />
-              }
             />
           </>
         )}
@@ -575,19 +597,64 @@ export default function OrganizationAdmin() {
         </Alert>
       )}
 
-      <Tabs value={tab} onChange={(e, next) => setTab(next)} sx={{ mb: 2 }}>
-        <Tab value="review" label={<I18n en="To review" fr="À réviser" />} />
+      <Tabs value={tab} onChange={(e, next) => setTab(next)} sx={{ mb: 1 }}>
+        <Tab
+          value="review"
+          label={
+            <I18n
+              en={`From cioos-commons, awaiting approval (${entries.length - approvedCount})`}
+              fr={`De cioos-commons, à approuver (${entries.length - approvedCount})`}
+            />
+          }
+        />
         <Tab
           value="requests"
           label={
             <I18n
-              en={`Requests (${pendingRequests.length})`}
-              fr={`Demandes (${pendingRequests.length})`}
+              en={`Requested in the form (${pendingRequests.length})`}
+              fr={`Demandées dans le formulaire (${pendingRequests.length})`}
             />
           }
         />
-        <Tab value="approved" label={<I18n en="Approved" fr="Approuvées" />} />
+        <Tab
+          value="approved"
+          label={
+            <I18n
+              en={`Approved (${approvedCount})`}
+              fr={`Approuvées (${approvedCount})`}
+            />
+          }
+        />
       </Tabs>
+      <Typography
+        variant="body2"
+        color="textSecondary"
+        gutterBottom
+        sx={{ mb: 2 }}
+      >
+        {
+          {
+            review: (
+              <I18n
+                en="Organizations that came into the cioos-commons list from outside this form (the original list, ROR, harvests from other systems) and that no one has approved yet. Approve them, merge duplicates, or reject them."
+                fr="Organisations ajoutées à la liste cioos-commons en dehors de ce formulaire (liste d'origine, ROR, moissonnages d'autres systèmes) et que personne n'a encore approuvées. Approuvez-les, fusionnez les doublons ou rejetez-les."
+              />
+            ),
+            requests: (
+              <I18n
+                en="Organizations that users of this form asked to add while editing a contact, because they were missing from the list. Add each to the list, link it to an organization already in the list, or decline it."
+                fr="Organisations que des utilisateurs de ce formulaire ont demandé d'ajouter en modifiant un contact, parce qu'elles manquaient à la liste. Ajoutez chacune à la liste, liez-la à une organisation qui y est déjà ou refusez-la."
+              />
+            ),
+            approved: (
+              <I18n
+                en="Organizations approved for use in records."
+                fr="Organisations approuvées pour utilisation dans les enregistrements."
+              />
+            ),
+          }[tab]
+        }
+      </Typography>
 
       {tab === "requests" ? (
         <List>
@@ -710,7 +777,9 @@ export default function OrganizationAdmin() {
                   }
                   secondary={[
                     entry.mergedInto && `→ ${entry.mergedInto}`,
-                    [entry.city, entry.country].filter(Boolean).join(", "),
+                    [entry.city, entry.province, entry.country]
+                      .filter(Boolean)
+                      .join(", "),
                     entry.website,
                     (entry.regions || []).join(", "),
                   ]

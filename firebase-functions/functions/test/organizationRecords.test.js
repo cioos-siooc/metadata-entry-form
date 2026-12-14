@@ -2,7 +2,6 @@ const {
   labels,
   buildIndexEntry,
   slugify,
-  uniqueSlug,
   applyReview,
   addAlias,
   recordFromRequest,
@@ -27,7 +26,11 @@ const baseRecord = () => ({
   locations: [
     {
       geonames_id: 6325494,
-      geonames_details: { name: "Québec", country_name: "Canada" },
+      geonames_details: {
+        name: "Québec",
+        country_subdivision_name: "Quebec",
+        country_name: "Canada",
+      },
     },
   ],
   external_ids: [],
@@ -83,13 +86,6 @@ describe("slugify", () => {
   });
 });
 
-test("uniqueSlug adds the first free suffix", () => {
-  expect(uniqueSlug("arctic-uav", ["other"])).toBe("arctic-uav");
-  expect(uniqueSlug("arctic-uav", ["arctic-uav", "arctic-uav-2"])).toBe(
-    "arctic-uav-3",
-  );
-});
-
 describe("labels and index entries", () => {
   test("English and French labels, with the display name as fallback", () => {
     expect(labels(baseRecord())).toEqual({
@@ -110,6 +106,7 @@ describe("labels and index entries", () => {
       acronyms: ["ULaval"],
       website: "https://www.ulaval.ca",
       city: "Québec",
+      province: "Quebec",
       country: "Canada",
       approved: false,
       state: "verified",
@@ -201,6 +198,27 @@ test("addAlias skips names the record already has", () => {
 });
 
 describe("recordFromRequest", () => {
+  test("a French display language puts the French name first", () => {
+    const record = recordFromRequest(
+      {
+        nameEn: "Laval University",
+        nameFr: "Université Laval",
+        displayLanguage: "fr",
+      },
+      "universite-laval",
+      who,
+    );
+    expect(record.names).toEqual([
+      {
+        value: "Université Laval",
+        types: ["ror_display", "label"],
+        lang: "fr",
+      },
+      { value: "Laval University", types: ["label"], lang: "en" },
+    ]);
+    expect(record.cioos.languages).toBeUndefined();
+  });
+
   test("bilingual request", () => {
     const record = recordFromRequest(
       {
@@ -209,8 +227,10 @@ describe("recordFromRequest", () => {
         acronym: "FWG",
         website: "https://fwg.ca",
         city: "Saint John",
+        province: "New Brunswick",
         country: "Canada",
         email: "info@fwg.ca",
+        languages: { 0: "en", 1: "fr" },
         logoUrlEn: "https://fwg.ca/logo.png",
       },
       "fundy-watershed-group",
@@ -227,11 +247,13 @@ describe("recordFromRequest", () => {
     ]);
     expect(record.locations[0].geonames_details).toEqual({
       name: "Saint John",
+      country_subdivision_name: "New Brunswick",
       country_name: "Canada",
     });
     expect(record.cioos.logos).toEqual([
       { value: "https://fwg.ca/logo.png", lang: "en" },
     ]);
+    expect(record.cioos.languages).toEqual(["en", "fr"]);
     expect(record.cioos.curation).toMatchObject({
       state: "unverified",
       approvedRegion: "stlaurent",

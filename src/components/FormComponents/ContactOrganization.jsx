@@ -38,12 +38,15 @@ const CLEARED = {
   orgURL: "",
   orgRor: "",
   orgCity: "",
+  orgProvince: "",
   orgCountry: "",
   orgEmail: "",
 };
 
 function OrganizationOption({ entry, language, ...props }) {
-  const place = [entry.city, entry.country].filter(Boolean).join(", ");
+  const place = [entry.city, entry.province, entry.country]
+    .filter(Boolean)
+    .join(", ");
   return (
     <li {...props} key={entry.slug}>
       <Box sx={{ width: "100%" }}>
@@ -400,6 +403,10 @@ export default function ContactOrganization({
         />
       </Grid>
       {copiedField("orgCity", <I18n en="City" fr="Ville" />)}
+      {copiedField(
+        "orgProvince",
+        <I18n en="Province or state" fr="Province ou État" />,
+      )}
       {copiedField("orgCountry", <I18n en="Country" fr="Pays" />)}
       {copiedField(
         "orgEmail",
@@ -458,6 +465,7 @@ export default function ContactOrganization({
             orgURL: draft.website,
             orgRor: draft.ror,
             orgCity: draft.city,
+            orgProvince: draft.province,
             orgCountry: draft.country,
             orgEmail: draft.email,
           })

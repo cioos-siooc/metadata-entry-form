@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { createRequire } from "node:module";
+import { describe, expect, it, test } from "vitest";
 import {
   blankOrganizationDraft,
   contactOrganizationStatus,
@@ -8,7 +9,11 @@ import {
   editsFromDraft,
   entryForRor,
   organizationsBlockingPublication,
+  draftFromRor,
+  primaryName,
   searchOrganizations,
+  slugify,
+  SLUG_PATTERN,
 } from "../organizationUtils";
 
 const entry = (slug, overrides = {}) => ({
@@ -109,6 +114,7 @@ test("contactPatchFromEntry copies the record in the form's language", () => {
     orgURL: "https://www.dfo-mpo.gc.ca",
     orgRor: "https://ror.org/02qa1x782",
     orgCity: "Ottawa",
+    orgProvince: "",
     orgCountry: "Canada",
     orgEmail: "",
   });
@@ -127,7 +133,13 @@ test("contactPatchFromRor falls back to the display name", () => {
       ],
       links: [{ type: "website", value: "https://www.dal.ca" }],
       locations: [
-        { geonames_details: { name: "Halifax", country_name: "Canada" } },
+        {
+          geonames_details: {
+            name: "Halifax",
+            country_subdivision_name: "Nova Scotia",
+            country_name: "Canada",
+          },
+        },
       ],
     },
     "fr",
@@ -137,6 +149,7 @@ test("contactPatchFromRor falls back to the display name", () => {
     orgName: "Dalhousie University",
     orgURL: "https://www.dal.ca",
     orgCity: "Halifax",
+    orgProvince: "Nova Scotia",
     orgCountry: "Canada",
   });
 });
@@ -221,7 +234,11 @@ describe("drafts", () => {
     locations: [
       {
         geonames_id: 6325494,
-        geonames_details: { name: "Québec", country_name: "Canada" },
+        geonames_details: {
+          name: "Québec",
+          country_subdivision_name: "Quebec",
+          country_name: "Canada",
+        },
       },
     ],
     cioos: {
@@ -245,9 +262,22 @@ describe("drafts", () => {
     expect(editsFromDraft(draft, record).locations).toEqual([
       {
         geonames_id: null,
-        geonames_details: { name: "Lévis", country_name: "Canada" },
+        geonames_details: {
+          name: "Lévis",
+          country_subdivision_name: "Quebec",
+          country_name: "Canada",
+        },
       },
     ]);
+  });
+
+  test("the province round-trips and an edited one is kept", () => {
+    expect(draftFromRecord(record).province).toBe("Quebec");
+    const draft = { ...draftFromRecord(record), province: "Québec" };
+    expect(
+      editsFromDraft(draft, record).locations[0].geonames_details
+        .country_subdivision_name,
+    ).toBe("Québec");
   });
 
   test("a single-name draft has a language-neutral display label", () => {
@@ -264,5 +294,94 @@ describe("drafts", () => {
       { value: "OBVY", types: ["acronym"], lang: null },
       { value: "OBV", types: ["acronym"], lang: null },
     ]);
+  });
+});
+
+describe("slugify", () => {
+  // The form shows the slug the server will save, so both must follow one rule.
+  const server = createRequire(import.meta.url)(
+    "../../../firebase-functions/functions/organizationRecords.js",
+  );
+
+  it.each([
+    "Université Laval",
+    "Bureau d'écologie appliquée",
+    "Aquatic Life Ltd.",
+    "The Nature Conservancy",
+    "Alberta Lake Management Society (ALMS)",
+    "Friends of Blue Mountain & Birch Cove Lakes",
+    "Mi’gmaq Wolastoqey Indigenous Fisheries Management Association",
+    "University of Hawaiʻi at Mānoa",
+    "word ".repeat(40),
+    "",
+  ])("matches the server for %j", (name) => {
+    expect(slugify(name)).toBe(server.slugify(name));
+  });
+
+  it("produces slugs the cioos-commons pattern accepts", () => {
+    expect(SLUG_PATTERN.test(slugify("Hakai Institute"))).toBe(true);
+    expect(SLUG_PATTERN.test("Hakai Institute")).toBe(false);
+  });
+});
+
+describe("display language and languages", () => {
+  const lavalRor = {
+    id: "https://ror.org/04sjchr03",
+    names: [
+      {
+        value: "Université Laval",
+        types: ["ror_display", "label"],
+        lang: "fr",
+      },
+      { value: "Laval University", types: ["label"], lang: "en" },
+    ],
+    locations: [],
+  };
+
+  test("a French ROR display name is the main name and builds the slug", () => {
+    const draft = draftFromRor(lavalRor);
+    expect(draft).toMatchObject({
+      nameEn: "Laval University",
+      nameFr: "Université Laval",
+      displayLanguage: "fr",
+      languages: ["fr", "en"],
+    });
+    expect(primaryName(draft)).toBe("Université Laval");
+    expect(slugify(primaryName(draft))).toBe("universite-laval");
+  });
+
+  test("without a display language, English is the main name", () => {
+    expect(
+      primaryName({
+        ...blankOrganizationDraft(),
+        nameEn: "Fisheries and Oceans Canada",
+        nameFr: "Pêches et Océans Canada",
+      }),
+    ).toBe("Fisheries and Oceans Canada");
+    expect(
+      primaryName({ ...blankOrganizationDraft(), nameFr: "OBV Yamaska" }),
+    ).toBe("OBV Yamaska");
+  });
+
+  test("a French-display ROR name never lands in the English field", () => {
+    const draft = draftFromRor({
+      names: [{ value: "OBV Yamaska", types: ["ror_display"], lang: "fr" }],
+    });
+    expect(draft.nameEn).toBe("");
+    expect(draft.nameFr).toBe("OBV Yamaska");
+  });
+
+  test("a French display name round-trips and languages are saved", () => {
+    const record = {
+      names: lavalRor.names,
+      links: [],
+      locations: [],
+      cioos: { languages: ["fr", "en"] },
+    };
+    const draft = draftFromRecord(record);
+    expect(draft.displayLanguage).toBe("fr");
+    const edits = editsFromDraft(draft, record);
+    expect(edits.names).toEqual(lavalRor.names);
+    expect(edits.cioos.languages).toEqual(["fr", "en"]);
   });
 });

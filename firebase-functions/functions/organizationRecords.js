@@ -11,7 +11,13 @@
 // The fields a reviewer may change when approving. Everything else (slug, ROR-sourced
 // identifiers, curation) is either fixed or set by the review action itself.
 const EDITABLE_FIELDS = ["names", "types", "links", "locations"];
-const EDITABLE_CIOOS_FIELDS = ["descriptions", "email", "address", "logos"];
+const EDITABLE_CIOOS_FIELDS = [
+  "descriptions",
+  "email",
+  "address",
+  "logos",
+  "languages",
+];
 
 function nameOfType(record, type, lang) {
   return (record.names || []).find(
@@ -77,6 +83,7 @@ function buildIndexEntry(record, { rawBaseUrl } = {}) {
       (record.links || []).find((l) => l.type === "website")?.value || "",
     email: record.cioos?.email || "",
     city: location.name || "",
+    province: location.country_subdivision_name || "",
     country: location.country_name || "",
     logoEn: logo("en"),
     logoFr: logo("fr"),
@@ -109,16 +116,6 @@ function slugify(name) {
     .replace(/^-|-$/g, "")
     .slice(0, 100)
     .replace(/-$/, "");
-}
-
-/** `base`, or `base-2`, `base-3`... whichever is free. */
-function uniqueSlug(base, takenSlugs) {
-  const taken = new Set(takenSlugs);
-  if (!taken.has(base)) return base;
-  for (let i = 2; ; i += 1) {
-    const candidate = `${base}-${i}`;
-    if (!taken.has(candidate)) return candidate;
-  }
 }
 
 function stamp(record, { by, at, region }) {
@@ -222,8 +219,12 @@ function recordFromRequest(request, slug, { by, at, region }) {
   const nameFr = nonEmpty(request.nameFr);
   const names = [];
   if (nameEn && nameFr && nameEn !== nameFr) {
-    names.push({ value: nameEn, types: ["ror_display", "label"], lang: "en" });
-    names.push({ value: nameFr, types: ["label"], lang: "fr" });
+    // The display name follows the request's display language (ROR's), else English.
+    const frFirst = request.displayLanguage === "fr";
+    const en = { value: nameEn, types: ["label"], lang: "en" };
+    const fr = { value: nameFr, types: ["label"], lang: "fr" };
+    const [first, second] = frFirst ? [fr, en] : [en, fr];
+    names.push({ ...first, types: ["ror_display", "label"] }, second);
   } else {
     names.push({
       value: nameEn || nameFr,
@@ -239,6 +240,11 @@ function recordFromRequest(request, slug, { by, at, region }) {
 
   const website = nonEmpty(request.website);
   const city = nonEmpty(request.city);
+  const province = nonEmpty(request.province);
+  // The Realtime Database may hand an array back as an object keyed by index.
+  const languages = [
+    ...new Set(Object.values(request.languages || {}).filter(Boolean)),
+  ];
   const country = nonEmpty(request.country);
   const logos = [];
   if (nonEmpty(request.logoUrlEn))
@@ -256,12 +262,13 @@ function recordFromRequest(request, slug, { by, at, region }) {
     links: website ? [{ type: "website", value: website }] : [],
     domains: [],
     locations:
-      city || country
+      city || province || country
         ? [
             {
               geonames_id: null,
               geonames_details: {
                 name: city || null,
+                ...(province ? { country_subdivision_name: province } : {}),
                 ...(country ? { country_name: country } : {}),
               },
             },
@@ -275,6 +282,7 @@ function recordFromRequest(request, slug, { by, at, region }) {
       address: nonEmpty(request.address) || null,
       logos,
       regions: region ? [region] : [],
+      ...(languages.length ? { languages } : {}),
       curation: {
         state: nonEmpty(request.ror) ? "verified" : "unverified",
         mergedInto: null,
@@ -332,7 +340,6 @@ module.exports = {
   isApproved,
   buildIndexEntry,
   slugify,
-  uniqueSlug,
   applyReview,
   addAlias,
   recordFromRequest,

@@ -28,6 +28,7 @@ class EditContactClass extends FormClassTemplate {
       orgURL: "",
       orgAdress: "",
       orgCity: "",
+      orgProvince: "",
       orgCountry: "",
       // ind = individual
       indOrcid: "",

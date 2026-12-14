@@ -19,7 +19,6 @@ const addFormats = require("ajv-formats");
 const {
   buildIndexEntry,
   slugify,
-  uniqueSlug,
   applyReview,
   applyEdits,
   addAlias,
@@ -58,6 +57,32 @@ function commons() {
   };
 }
 
+/**
+ * A callable handler whose GitHub failures reach the reviewer as a message they can
+ * act on, instead of the bare "INTERNAL" an unhandled Octokit error becomes.
+ */
+function onCommonsCall(handler) {
+  return functions.runWith(runtime).https.onCall(async (data, context) => {
+    try {
+      return await handler(data, context);
+    } catch (error) {
+      if (error instanceof functions.https.HttpsError || !error.status)
+        throw error;
+      functions.logger.error("cioos-commons request failed", error);
+      const repo = `${commonsRepo.value()}@${commonsBranch.value()}`;
+      if ([401, 403, 404].includes(error.status))
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          `The form could not reach the organization list in cioos-commons (${repo}, GitHub ${error.status}). Its access token or repository settings need fixing; nothing was saved.`,
+        );
+      throw new functions.https.HttpsError(
+        "unavailable",
+        `GitHub did not respond as expected (${error.status}); nothing was saved. Try again in a few minutes.`,
+      );
+    }
+  });
+}
+
 const recordPath = (slug) => `${RECORDS_DIR}/${slug}.json`;
 const slugOfPath = (path) =>
   path.slice(RECORDS_DIR.length + 1, -".json".length);
@@ -74,7 +99,7 @@ async function requireReviewer(context, region) {
       "permission-denied",
       "Only reviewers and admins of a region can review organizations.",
     );
-  // cioos-commons is public: record who approved by name, not by email address.
+  // cioos-commons is shared well beyond reviewers: record who approved by name, not by email.
   return {
     by: name || `${region} reviewer`,
     at: new Date().toISOString(),
@@ -369,12 +394,10 @@ async function syncFromCommons() {
   };
 }
 
-exports.syncOrganizations = functions
-  .runWith(runtime)
-  .https.onCall(async (data, context) => {
-    await requireReviewer(context, data?.region);
-    return syncFromCommons();
-  });
+exports.syncOrganizations = onCommonsCall(async (data, context) => {
+  await requireReviewer(context, data?.region);
+  return syncFromCommons();
+});
 
 exports.syncOrganizationsDaily = functions
   .runWith(runtime)
@@ -387,125 +410,118 @@ exports.syncOrganizationReviewers = functions.database
 
 const VERBS = { approve: "Approve", merge: "Merge", reject: "Reject" };
 
-exports.reviewOrganization = functions
-  .runWith(runtime)
-  .https.onCall(async (data, context) => {
-    const { region, action, slug, edits, mergeInto, note } = data || {};
-    const who = await requireReviewer(context, region);
-    if (!VERBS[action])
+exports.reviewOrganization = onCommonsCall(async (data, context) => {
+  const { region, action, slug, edits, mergeInto, note } = data || {};
+  const who = await requireReviewer(context, region);
+  if (!VERBS[action])
+    throw new functions.https.HttpsError("invalid-argument", "Unknown action.");
+  const gh = commons();
+  const record = await readRecord(gh, slug);
+  if (action === "merge") {
+    const target = await readRecord(gh, mergeInto);
+    if (target.cioos?.curation?.state === "merged")
       throw new functions.https.HttpsError(
-        "invalid-argument",
-        "Unknown action.",
+        "failed-precondition",
+        `"${mergeInto}" is itself merged; merge into ${target.cioos.curation.mergedInto} instead.`,
       );
-    const gh = commons();
+  }
+  let next;
+  try {
+    next = applyReview(record, action, { ...who, edits, mergeInto, note });
+  } catch (error) {
+    throw new functions.https.HttpsError("invalid-argument", error.message);
+  }
+  let files = [];
+  let warnings = [];
+  if (action === "approve")
+    ({ record: next, files, warnings } = await storeLogos(next));
+  const commit = await recordCommitted(
+    gh,
+    [next],
+    files,
+    `${VERBS[action]} organization ${slug} (${region}, metadata form)`,
+  );
+  return { slug, commit, warnings };
+});
+
+exports.decideOrganizationRequest = onCommonsCall(async (data, context) => {
+  const { region, requestId, action, slug, edits, note } = data || {};
+  const who = await requireReviewer(context, region);
+  const requestRef = db().ref(`organizationRequests/${requestId}`);
+  const request = (await requestRef.once("value")).val();
+  if (!request || request.status !== "pending")
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "This request is not pending any more.",
+    );
+  const decided = { decidedAt: who.at, decidedRegion: region };
+
+  if (action === "reject") {
+    await requestRef.update({
+      ...decided,
+      status: "rejected",
+      note: note || "",
+    });
+    return { requestId, status: "rejected" };
+  }
+
+  const gh = commons();
+  if (action === "alias") {
     const record = await readRecord(gh, slug);
-    if (action === "merge") {
-      const target = await readRecord(gh, mergeInto);
-      if (target.cioos?.curation?.state === "merged")
-        throw new functions.https.HttpsError(
-          "failed-precondition",
-          `"${mergeInto}" is itself merged; merge into ${target.cioos.curation.mergedInto} instead.`,
-        );
-    }
-    let next;
-    try {
-      next = applyReview(record, action, { ...who, edits, mergeInto, note });
-    } catch (error) {
-      throw new functions.https.HttpsError("invalid-argument", error.message);
-    }
-    let files = [];
-    let warnings = [];
-    if (action === "approve")
-      ({ record: next, files, warnings } = await storeLogos(next));
+    const next = [request.nameEn, request.nameFr].reduce(addAlias, record);
     const commit = await recordCommitted(
       gh,
       [next],
-      files,
-      `${VERBS[action]} organization ${slug} (${region}, metadata form)`,
+      [],
+      `Add a name to organization ${slug} (${region}, metadata form)`,
+      {
+        [`organizationRequests/${requestId}/status`]: "aliased",
+        [`organizationRequests/${requestId}/slug`]: slug,
+        [`organizationRequests/${requestId}/decidedAt`]: who.at,
+        [`organizationRequests/${requestId}/decidedRegion`]: region,
+      },
     );
-    return { slug, commit, warnings };
-  });
+    return { requestId, status: "aliased", slug, commit };
+  }
 
-exports.decideOrganizationRequest = functions
-  .runWith(runtime)
-  .https.onCall(async (data, context) => {
-    const { region, requestId, action, slug, edits, note } = data || {};
-    const who = await requireReviewer(context, region);
-    const requestRef = db().ref(`organizationRequests/${requestId}`);
-    const request = (await requestRef.once("value")).val();
-    if (!request || request.status !== "pending")
+  if (action === "create") {
+    // The reviewer picks the slug (the form proposes one from the official name);
+    // it is permanent, so a taken one is refused rather than silently suffixed.
+    const newSlug = slugify(slug);
+    if (!newSlug)
       throw new functions.https.HttpsError(
-        "failed-precondition",
-        "This request is not pending any more.",
+        "invalid-argument",
+        "The organization needs an identifier (slug).",
       );
-    const decided = { decidedAt: who.at, decidedRegion: region };
+    const { files } = await recordFiles(gh);
+    if (files.some((f) => slugOfPath(f.path) === newSlug))
+      throw new functions.https.HttpsError(
+        "already-exists",
+        `Another organization already uses the identifier "${newSlug}"; choose another one.`,
+      );
+    // The reviewer's edits (same shape as reviewOrganization's) complete the request.
+    const record = applyEdits(recordFromRequest(request, newSlug, who), edits);
+    const stored = await storeLogos(record);
+    const commit = await recordCommitted(
+      gh,
+      [stored.record],
+      stored.files,
+      `Add organization ${newSlug} (${region}, metadata form)`,
+      {
+        [`organizationRequests/${requestId}/status`]: "approved",
+        [`organizationRequests/${requestId}/slug`]: newSlug,
+        [`organizationRequests/${requestId}/decidedAt`]: who.at,
+        [`organizationRequests/${requestId}/decidedRegion`]: region,
+      },
+    );
+    return {
+      requestId,
+      status: "approved",
+      slug: newSlug,
+      commit,
+      warnings: stored.warnings,
+    };
+  }
 
-    if (action === "reject") {
-      await requestRef.update({
-        ...decided,
-        status: "rejected",
-        note: note || "",
-      });
-      return { requestId, status: "rejected" };
-    }
-
-    const gh = commons();
-    if (action === "alias") {
-      const record = await readRecord(gh, slug);
-      const next = [request.nameEn, request.nameFr].reduce(addAlias, record);
-      const commit = await recordCommitted(
-        gh,
-        [next],
-        [],
-        `Add a name to organization ${slug} (${region}, metadata form)`,
-        {
-          [`organizationRequests/${requestId}/status`]: "aliased",
-          [`organizationRequests/${requestId}/slug`]: slug,
-          [`organizationRequests/${requestId}/decidedAt`]: who.at,
-          [`organizationRequests/${requestId}/decidedRegion`]: region,
-        },
-      );
-      return { requestId, status: "aliased", slug, commit };
-    }
-
-    if (action === "create") {
-      const base = slugify(slug || request.nameEn || request.nameFr);
-      if (!base)
-        throw new functions.https.HttpsError(
-          "invalid-argument",
-          "The organization needs a name.",
-        );
-      const { files } = await recordFiles(gh);
-      const newSlug = uniqueSlug(
-        base,
-        files.map((f) => slugOfPath(f.path)),
-      );
-      // The reviewer's edits (same shape as reviewOrganization's) complete the request.
-      const record = applyEdits(
-        recordFromRequest(request, newSlug, who),
-        edits,
-      );
-      const stored = await storeLogos(record);
-      const commit = await recordCommitted(
-        gh,
-        [stored.record],
-        stored.files,
-        `Add organization ${newSlug} (${region}, metadata form)`,
-        {
-          [`organizationRequests/${requestId}/status`]: "approved",
-          [`organizationRequests/${requestId}/slug`]: newSlug,
-          [`organizationRequests/${requestId}/decidedAt`]: who.at,
-          [`organizationRequests/${requestId}/decidedRegion`]: region,
-        },
-      );
-      return {
-        requestId,
-        status: "approved",
-        slug: newSlug,
-        commit,
-        warnings: stored.warnings,
-      };
-    }
-
-    throw new functions.https.HttpsError("invalid-argument", "Unknown action.");
-  });
+  throw new functions.https.HttpsError("invalid-argument", "Unknown action.");
+});

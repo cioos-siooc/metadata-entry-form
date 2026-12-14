@@ -54,6 +54,7 @@ const blankContact = {
   orgURL: "",
   orgAdress: "",
   orgCity: "",
+  orgProvince: "",
   orgCountry: "",
   orgRor: "",
   // Organization from the cioos-commons list; the org* fields above are its copy.
