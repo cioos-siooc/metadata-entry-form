@@ -71,6 +71,38 @@
       ".read": false,
       ".write": false
     },
+    // The organization list, mirrored from cioos-commons by the organization functions
+    // (functions/organizations.js), which alone write it. Top-level for the same reason
+    // as 'invites'.
+    "organizations": {
+      ".read": "auth.uid != null",
+      ".write": false
+    },
+    "organizationsIndex": {
+      ".read": "auth.uid != null",
+      ".write": false
+    },
+    "organizationsMeta": {
+      ".read": "auth.uid != null",
+      ".write": false
+    },
+    // Every region's reviewers and admins, keyed by email with '.' as ','. Kept by the
+    // syncOrganizationReviewers function so the rules below need no per-region check.
+    "organizationReviewers": {
+      ".read": false,
+      ".write": false
+    },
+    // Requests for organizations the list does not have. Any signed-in user can file
+    // one and read a request by its id (contacts waiting on it hold the id); only
+    // reviewers list them all. Decisions are written by the organization functions.
+    "organizationRequests": {
+      ".read": "auth.uid != null && root.child('organizationReviewers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      "$requestId": {
+        ".read": "auth.uid != null",
+        ".write": "auth.uid != null && !data.exists() && newData.child('requestedBy').val() == auth.uid && newData.child('status').val() == 'pending'",
+        ".validate": "newData.hasChildren(['region', 'requestedBy', 'status']) && ((newData.child('nameEn').isString() && newData.child('nameEn').val().length > 0) || (newData.child('nameFr').isString() && newData.child('nameFr').val().length > 0))"
+      }
+    },
     "admin": {
       // Section of the database dedicated to admin configurations.
       //
