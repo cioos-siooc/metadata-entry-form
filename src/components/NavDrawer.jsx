@@ -636,7 +636,9 @@ export default function MiniDrawer({ children }) {
                     >
                       <ListItemButton
                         key="Organizations"
-                        onClick={() => navigate(`${baseURL}/organizations`)}
+                        onClick={() =>
+                          navigateAndClose(`${baseURL}/organizations`)
+                        }
                       >
                         <ListItemIcon>
                           <CorporateFare />
