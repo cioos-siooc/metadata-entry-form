@@ -26,6 +26,8 @@ import {
 import { preparePublishPayload } from "../../utils/publishUtils";
 import performUpdateDraftDoi, { isManagedDoi } from "../../utils/doiUpdate";
 import RecordList, { reviewerConfig } from "../RecordList";
+import { useOrganizationsIndex } from "../../utils/firebaseOrganizationFunctions";
+import { organizationsBlockingPublication } from "../../utils/organizationUtils";
 import { markFormNavigation } from "../RecordList/hooks";
 
 const Reviewer = () => {
@@ -40,6 +42,7 @@ const Reviewer = () => {
 
   // Records state
   const [records, setRecords] = useState([]);
+  const organizationsIndex = useOrganizationsIndex();
   const [loading, setLoading] = useState(true);
   const listenerRefs = useRef([]);
   const unsubscribeRef = useRef(null);
@@ -243,14 +246,28 @@ const Reviewer = () => {
         // Draft -> Submitted
         toggleModal(setSubmitModalOpen, true, recordID, userID);
       } else if (newStatus === "published") {
-        // Submitted -> Published
+        // Submitted -> Published, once every contact's organization is approved
+        const blocking = organizationsBlockingPublication(
+          record,
+          organizationsIndex || {},
+        );
+        if (blocking.length) {
+          const names = [...new Set(blocking.map((b) => b.name))].join(", ");
+          showToast(
+            language === "fr"
+              ? `Publication impossible : ces organisations doivent d'abord être approuvées dans la liste du SIOOC ou liées à celle-ci : ${names}`
+              : `Cannot publish yet: these organizations must first be linked to, and approved in, the CIOOS organization list: ${names}`,
+            "warning",
+          );
+          return;
+        }
         toggleModal(setPublishModalOpen, true, recordID, userID);
       } else if (newStatus === "" && record?.status === "submitted") {
         // Submitted -> Draft (unsubmit)
         toggleModal(setUnSubmitModalOpen, true, recordID, userID);
       }
     },
-    [records, toggleModal],
+    [records, toggleModal, organizationsIndex, showToast, language],
   );
 
   // Publishing is when reviewed metadata reaches DataCite: the form cannot
