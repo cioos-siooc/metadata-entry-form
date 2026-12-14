@@ -207,7 +207,12 @@ test("organizationsBlockingPublication lists every contact not on an approved or
     },
     { position: 3, name: "Typed by hand", reason: "unlinked" },
     { position: 4, name: "Requested", reason: "requested" },
-    { position: 5, name: "DFO", reason: "merged" },
+    {
+      position: 5,
+      name: "DFO",
+      reason: "merged",
+      mergedInto: index["fisheries-and-oceans-canada"],
+    },
   ]);
 });
 

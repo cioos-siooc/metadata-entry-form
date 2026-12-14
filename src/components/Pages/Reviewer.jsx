@@ -28,6 +28,7 @@ import performUpdateDraftDoi, { isManagedDoi } from "../../utils/doiUpdate";
 import RecordList, { reviewerConfig } from "../RecordList";
 import { useOrganizationsIndex } from "../../utils/firebaseOrganizationFunctions";
 import { organizationsBlockingPublication } from "../../utils/organizationUtils";
+import PublicationBlocked from "../FormComponents/PublicationBlocked";
 import { markFormNavigation } from "../RecordList/hooks";
 
 const Reviewer = () => {
@@ -69,6 +70,7 @@ const Reviewer = () => {
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [toastSeverity, setToastSeverity] = useState("info");
+  const [toastAutoHide, setToastAutoHide] = useState(6000);
 
   // Load records on mount
   useEffect(() => {
@@ -113,13 +115,20 @@ const Reviewer = () => {
   }, [region]);
 
   // Helper functions
-  const showToast = useCallback((message, severity = "info") => {
-    setToastMessage(message);
-    setToastSeverity(severity);
-    setToastOpen(true);
-  }, []);
+  // `autoHide` null keeps the toast open until closed (for messages to act on).
+  const showToast = useCallback(
+    (message, severity = "info", autoHide = 6000) => {
+      setToastMessage(message);
+      setToastSeverity(severity);
+      setToastAutoHide(autoHide);
+      setToastOpen(true);
+    },
+    [],
+  );
 
-  const closeToast = useCallback(() => {
+  // A click elsewhere on the page must not dismiss a message left open to act on.
+  const closeToast = useCallback((event, reason) => {
+    if (reason === "clickaway") return;
     setToastOpen(false);
   }, []);
 
@@ -252,12 +261,10 @@ const Reviewer = () => {
           organizationsIndex || {},
         );
         if (blocking.length) {
-          const names = [...new Set(blocking.map((b) => b.name))].join(", ");
           showToast(
-            language === "fr"
-              ? `Publication impossible : ces organisations doivent d'abord être approuvées dans la liste du SIOOC ou liées à celle-ci : ${names}`
-              : `Cannot publish yet: these organizations must first be linked to, and approved in, the CIOOS organization list: ${names}`,
+            <PublicationBlocked blocking={blocking} language={language} />,
             "warning",
+            null,
           );
           return;
         }
@@ -470,7 +477,7 @@ const Reviewer = () => {
       {/* Toast */}
       <Snackbar
         open={toastOpen}
-        autoHideDuration={6000}
+        autoHideDuration={toastAutoHide}
         onClose={closeToast}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       >

@@ -200,7 +200,9 @@ export function contactOrganizationStatus(contact, index, language) {
 
 /**
  * Why `record` cannot be published yet: every contact with an organization must be
- * linked to an approved organization of the list.
+ * linked to an approved organization of the list. Each problem names the contact
+ * (`position`, from 0) and its `reason`: `unlinked`, `requested`, `unknown`,
+ * `merged` (with the `mergedInto` entry) or `unapproved` (with its `slug`).
  */
 export function organizationsBlockingPublication(record, index) {
   const problems = [];
@@ -218,7 +220,7 @@ export function organizationsBlockingPublication(record, index) {
     const entry = liveEntry(index, contact.orgSlug);
     if (!entry) problems.push({ position, name, reason: "unknown" });
     else if (entry.slug !== contact.orgSlug)
-      problems.push({ position, name, reason: "merged" });
+      problems.push({ position, name, reason: "merged", mergedInto: entry });
     else if (!entry.approved)
       problems.push({ position, name, slug: entry.slug, reason: "unapproved" });
   });
