@@ -113,7 +113,7 @@ def record_json_to_yaml(record):
     language = record.get("language")
     region = record.get("region")
 
-    base_url = "https://cioos-siooc.github.io/metadata-entry-form#"
+    base_url = "https://form.cioos.ca/#"
     full_url = f"{base_url}/{language}/{region}/{user_id}/{record_id}"
 
     polygon = record.get("map", {}).get("polygon", "")
@@ -201,7 +201,7 @@ def record_json_to_yaml(record):
                 "organization": {
                     "name": contact.get("orgName"),
                     "url": contact.get("orgURL"),
-                    "address": contact.get("orgAddress"),
+                    "address": contact.get("orgAdress"),
                     "city": contact.get("orgCity"),
                     "country": contact.get("orgCountry"),
                     "email": contact.get("orgEmail"),
@@ -242,11 +242,13 @@ def record_json_to_yaml(record):
     else:
         instrumentsList = record.get("instruments", [])
         platformList = record.get("platforms", [])
-        # If platforms has only one element, add it to the platform dict and add all instruments as a key
+        # If platforms has only one element, add it to the platform dict and
+        # add all instruments as a key
         if len(platformList) == 1:
             record["platforms"][0]["instruments"] = instrumentsList
             record_yaml["platform"] = record["platforms"]
-        # If platforms has more than one element, add all platforms and match instruments by platform ID
+        # If platforms has more than one element, add all platforms and match
+        # instruments by platform ID
         else:
             for platform in platformList:
                 instruments = []

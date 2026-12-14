@@ -1,11 +1,15 @@
 import React, { useRef, useEffect, useState } from "react";
 
-import { Save } from "@mui/icons-material";
+import { Save, ExpandMore } from "@mui/icons-material";
 import {
   Typography,
   Paper,
   Grid,
   FormControl,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Tooltip,
 } from "@mui/material";
 import { useParams } from "react-router-dom";
 
@@ -17,42 +21,62 @@ import DOIInput from "../FormComponents/DOIInput";
 
 import { En, Fr, I18n } from "../I18n";
 import RequiredMark from "../FormComponents/RequiredMark";
-import { paperClass, QuestionText, SupplementalText } from "../FormComponents/QuestionStyles";
+import {
+  paperClass,
+  QuestionText,
+  SupplementalText,
+} from "../FormComponents/QuestionStyles";
 import { validateField } from "../../utils/validate";
 import { metadataScopeCodes } from "../../isoCodeLists";
 import CheckBoxList from "../FormComponents/CheckBoxList";
 import SharedUsersList from "../FormComponents/SharedUsersList";
-import themesList from "../../utils/themes";
-
+import { topicCategories } from "../../utils/themes";
+import {
+  normalizeResourceType,
+  isOnlyOther,
+} from "../../utils/normalizeResourceType";
 
 import SelectInput from "../FormComponents/SelectInput";
 
-const {DataCollectionSampling, ...filtereMetadataScopeCodes} = metadataScopeCodes;
-const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }) => {
+const { DataCollectionSampling, ...filtereMetadataScopeCodes } =
+  metadataScopeCodes;
+const StartTab = ({
+  disabled,
+  record,
+  updateRecord,
+  handleUpdateRecord,
+  userID,
+}) => {
   const { language, region } = useParams();
   const regionInfo = regions[region];
-  const [showShareRecord, setShowShareRecord] = useState(false)
+  const [showShareRecord, setShowShareRecord] = useState(false);
   const mounted = useRef(false);
 
-  function themes() {
+  const [topicAccordionExpanded, setTopicAccordionExpanded] = useState(false);
 
-    const foundWord = themesList.find((e) => e[language])
-    if (foundWord){
-      return foundWord[language]
-    } 
-    return {}
-  }
+  const allTopics = Object.entries(topicCategories).map(([key, cat]) => ({
+    key,
+    ...cat,
+  }));
+  const prominentTopics = allTopics.filter((t) => t.prominent);
+  const nonProminentTopics = allTopics.filter((t) => !t.prominent);
+  const nonProminentKeys = nonProminentTopics.map((t) => t.key);
 
+  const normalizedResourceType = normalizeResourceType(
+    record.resourceType || [],
+  );
+  const hasNonProminentSelected =
+    normalizedResourceType.filter((val) => nonProminentKeys.includes(val))
+      .length > 0;
 
   const updateResourceType = (value) => {
-    if(Array.isArray(value) && value.length === 1 && value.includes('other')){
-      if (Array.isArray(record.eov)){
-          if(!record.eov.includes('other')){
-            updateRecord("eov")([...record.eov, "other"])
-          }
-        else{
-            updateRecord("eov")(["other"])
+    if (isOnlyOther(value)) {
+      if (Array.isArray(record.eov)) {
+        if (!record.eov.includes("other")) {
+          updateRecord("eov")([...record.eov, "other"]);
         }
+      } else {
+        updateRecord("eov")(["other"]);
       }
     }
     updateRecord("resourceType")(value);
@@ -60,26 +84,30 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
 
   const handleMetadataScopeChange = () => {
     return (e) => {
-      const newEvent = { target: { value: metadataScopeCodes[e.target.value]?.isoValue }};
+      const newEvent = {
+        target: { value: metadataScopeCodes[e.target.value]?.isoValue },
+      };
       handleUpdateRecord("metadataScopeIso")(newEvent);
       handleUpdateRecord("metadataScope")(e);
     };
-  }
+  };
 
- 
   useEffect(() => {
     mounted.current = true;
 
     if (!record.language) {
-      handleUpdateRecord("language")({ target: {value: language}});
+      handleUpdateRecord("language")({ target: { value: language } });
     }
 
     if (!record.metadataScope) {
-      handleUpdateRecord("metadataScope")({ target: { value: 'Dataset' } });
+      handleUpdateRecord("metadataScope")({ target: { value: "Dataset" } });
       handleUpdateRecord("metadataScopeIso")({
         target: { value: metadataScopeCodes.Dataset.isoValue },
       });
-    } else if (!record.metadataScopeIso && metadataScopeCodes[record.metadataScope]) {
+    } else if (
+      !record.metadataScopeIso &&
+      metadataScopeCodes[record.metadataScope]
+    ) {
       // Backfill ISO value for records saved before this fix
       handleUpdateRecord("metadataScopeIso")({
         target: { value: metadataScopeCodes[record.metadataScope].isoValue },
@@ -92,7 +120,6 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
   }, [language]);
 
   useEffect(() => {
-
     const isNewRecord = !record.recordID;
 
     if (userID === record.userID || isNewRecord) {
@@ -101,7 +128,7 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
   }, [userID, record.userID, record.recordID]);
 
   return (
-    <Grid >
+    <Grid>
       <Paper style={paperClass}>
         {disabled && (
           <QuestionText style={{ paddingBottom: "15px" }}>
@@ -125,8 +152,9 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
           <I18n>
             <En>
               Welcome to the {regionInfo.title.en} Metadata Entry Tool, the
-              first step in making your data discoverable and accessible. This information will be used to create a metadata record
-              for your dataset that will allow it to be searchable through the{" "}
+              first step in making your data discoverable and accessible. This
+              information will be used to create a metadata record for your
+              dataset that will allow it to be searchable through the{" "}
               {regionInfo.catalogueTitle.en}. Please fill out each field with as
               much detail as possible. The metadata record will help describe
               this dataset for others to determine if it is relevant for their
@@ -137,15 +165,15 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
             </En>
             <Fr>
               Bienvenue dans le formulaire de saisie de métadonnées{" "}
-              {regionInfo.titleFrPossessive}. Cet outil constitue la première étape du
-              processus de partage de vos données. Les renseignements fournis serviront
-              à créer le profil de métadonnées de votre jeu de données. Ces
-              métadonnées facilitent l’accessibilité et la découvrabilité de vos
-              données via le {regionInfo.catalogueTitle.fr}
+              {regionInfo.titleFrPossessive}. Cet outil constitue la première
+              étape du processus de partage de vos données. Les renseignements
+              fournis serviront à créer le profil de métadonnées de votre jeu de
+              données. Ces métadonnées facilitent l’accessibilité et la
+              découvrabilité de vos données via le{" "}
+              {regionInfo.catalogueTitle.fr}
               . Elles rendent également vos jeux de données interopérables avec
-              d’autres systèmes de diffusion. Aussi, nous vous invitons
-              à remplir les champs requis de la façon la plus
-              exhaustive possible.
+              d’autres systèmes de diffusion. Aussi, nous vous invitons à
+              remplir les champs requis de la façon la plus exhaustive possible.
               <br />
               <br /> Les questions concernant le formulaire peuvent être
               adressées à{" "}
@@ -199,18 +227,18 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
                 more text to translate.
               </En>
               <Fr>
-                Certains champs peuvent contenir du texte à la fois en français et
-                en anglais. Toutefois, seules les traductions du titre et de la
-                description sont obligatoires. Le bouton « Traduire» génère
-                automatiquement une traduction dans l'autre langue. Une description
-                exhaustive améliorera la précision de la traduction.
+                Certains champs peuvent contenir du texte à la fois en français
+                et en anglais. Toutefois, seules les traductions du titre et de
+                la description sont obligatoires. Le bouton « Traduire» génère
+                automatiquement une traduction dans l'autre langue. Une
+                description exhaustive améliorera la précision de la traduction.
               </Fr>
             </I18n>
           </li>
         </ul>
       </Paper>
-      
-      <Paper style={paperClass}>
+
+      <Paper id="field-title" style={paperClass}>
         <QuestionText>
           <I18n>
             <En>What is the dataset title? Required in English and French.</En>
@@ -238,9 +266,9 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
                   Le titre doit être suffisamment précis pour que l'utilisateur
                   n'ait pas à ouvrir le jeu de données pour en comprendre le
                   contenu. Le titre ne doit pas comporter d'acronymes, de
-                  caractères spéciaux ou de termes techniques spécifiques à un domaine.
-                  Ceci apparaîtra comme titre de votre jeu de données dans le{" "}
-                  {regionInfo.catalogueTitle.fr}.
+                  caractères spéciaux ou de termes techniques spécifiques à un
+                  domaine. Ceci apparaîtra comme titre de votre jeu de données
+                  dans le {regionInfo.catalogueTitle.fr}.
                 </p>
               </Fr>
             </I18n>
@@ -253,25 +281,24 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
           disabled={disabled}
         />
       </Paper>
-      
-      <Paper style={paperClass}>
+
+      <Paper id="field-metadataScope" style={paperClass}>
         <QuestionText>
           <I18n>
             <En>What is the resource type?</En>
             <Fr>Quel est le type de ressource?</Fr>
           </I18n>
           <RequiredMark passes={validateField(record, "metadataScope")} />
-
         </QuestionText>
         <SelectInput
           value={record.metadataScope || ""}
           onChange={handleMetadataScopeChange()}
           options={Object.keys(filtereMetadataScopeCodes)}
           optionLabels={Object.values(filtereMetadataScopeCodes).map(
-            ({ title }) => title[language]
+            ({ title }) => title[language],
           )}
           optionTooltips={Object.values(filtereMetadataScopeCodes).map(
-            ({ text }) => text[language]
+            ({ text }) => text[language],
           )}
           disabled={disabled}
           fullWidth={false}
@@ -279,32 +306,87 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
         />
       </Paper>
 
-      <Paper style={paperClass}>
+      <Paper id="field-resourceType" style={paperClass}>
         <FormControl>
           <QuestionText style={{ paddingBottom: "15px" }}>
             <I18n>
-              <En>What is the theme of this record?</En>
-              <Fr>À quelle discipline scientifique ce jeu de données est-il associé ?</Fr>
+              <En>What is the topic category of this record?</En>
+              <Fr>
+                Quelle est la catégorie thématique de cet enregistrement ?
+              </Fr>
             </I18n>
-            {/* TO DO: ADD VALIDATION TO ENSURE A RESOURCE TYPE IS SELECTED */}
-            <RequiredMark passes={record.resourceType} />
+            <RequiredMark passes={record.resourceType?.length} />
+            <SupplementalText>
+              <I18n>
+                <En>
+                  Select one or more ISO topic categories that describe this
+                  dataset. Expand the list below for additional categories.
+                </En>
+                <Fr>
+                  Sélectionnez une ou plusieurs catégories thématiques ISO qui
+                  décrivent ce jeu de données. Développez la liste ci-dessous
+                  pour des catégories supplémentaires.
+                </Fr>
+              </I18n>
+            </SupplementalText>
           </QuestionText>
+
           <CheckBoxList
             aria-labelledby="resource-type"
             name="resource-type"
-            value={record.resourceType || []}
+            value={normalizedResourceType}
             labelSize={6}
-            defaultValue="oceanographic"
             onChange={(v) => updateResourceType(v)}
-            options={["oceanographic", "biological", "other"]}
-            optionLabels={themes()}
-              
+            options={prominentTopics.map((t) => t.key)}
+            optionLabels={prominentTopics.map((t) => t.title[language])}
+            optionTooltips={prominentTopics.map((t) => t.definition[language])}
             disabled={disabled}
           />
+
+          <Accordion
+            onChange={(event, isExpanded) =>
+              setTopicAccordionExpanded(isExpanded)
+            }
+            expanded={topicAccordionExpanded || hasNonProminentSelected}
+          >
+            <AccordionSummary
+              expandIcon={
+                <Tooltip
+                  title={
+                    language === "fr"
+                      ? "Afficher/masquer les catégories"
+                      : "Show/Hide more options"
+                  }
+                >
+                  <ExpandMore />
+                </Tooltip>
+              }
+            >
+              <I18n>
+                <En>Show/Hide more topic categories</En>
+                <Fr>Afficher/masquer les catégories thématiques</Fr>
+              </I18n>
+            </AccordionSummary>
+            <AccordionDetails>
+              <CheckBoxList
+                aria-labelledby="resource-type-expanded"
+                name="resource-type"
+                value={normalizedResourceType}
+                labelSize={6}
+                onChange={(v) => updateResourceType(v)}
+                options={nonProminentTopics.map((t) => t.key)}
+                optionLabels={nonProminentTopics.map((t) => t.title[language])}
+                optionTooltips={nonProminentTopics.map(
+                  (t) => t.definition[language],
+                )}
+                disabled={disabled}
+              />
+            </AccordionDetails>
+          </Accordion>
         </FormControl>
       </Paper>
 
-      <Paper style={paperClass}>
+      <Paper id="field-language" style={paperClass}>
         <QuestionText>
           <I18n>
             <En>What is the primary language of the dataset?</En>
@@ -321,20 +403,20 @@ const StartTab = ({ disabled, record, updateRecord, handleUpdateRecord, userID }
         />
       </Paper>
 
-      <DOIInput
-        record={record}
-        handleUpdateDatasetIdentifier={handleUpdateRecord("datasetIdentifier")}
-        handleUpdateDoiCreationStatus={handleUpdateRecord("doiCreationStatus")}
-        disabled={disabled}
-      />
-      
-      {showShareRecord && (
-        <SharedUsersList
-        region={region}
-        updateRecord={updateRecord}
-        record={record}
-      />
-      )}
+      <div id="field-datasetIdentifier">
+        <DOIInput
+          record={record}
+          handleUpdateDatasetIdentifier={handleUpdateRecord(
+            "datasetIdentifier",
+          )}
+          handleUpdateDoiCreationStatus={handleUpdateRecord(
+            "doiCreationStatus",
+          )}
+          disabled={disabled}
+        />
+      </div>
+
+      {showShareRecord && <SharedUsersList region={region} record={record} />}
     </Grid>
   );
 };

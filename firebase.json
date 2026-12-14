@@ -9,7 +9,7 @@
     },
     {
       "source": "firebase-functions/functions",
-      "runtime": "nodejs20"
+      "runtime": "nodejs22"
     }
   ],
   "emulators": {
@@ -19,11 +19,7 @@
   },
   "hosting": {
     "public": "build",
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       {
         "source": "**",

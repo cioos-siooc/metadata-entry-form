@@ -24,6 +24,7 @@ const blankRecord = {
   license: "",
   contacts: [],
   status: "",
+  resourceType: [],
   comment: "",
   limitations: "",
   lastEditedBy: {},
@@ -48,22 +49,13 @@ function getBlankRecord() {
 
 const blankContact = {
   role: [],
-  orgSlug: "",
   orgName: "",
-  orgNameEn: "",
-  orgNameFr: "",
-  orgDescriptionEn: "",
-  orgDescriptionFr: "",
-  orgLogoEn: "",
-  orgLogoFr: "",
-  orgAcceptedNames: [],
   orgEmail: "",
   orgURL: "",
-  orgAddress: "",
+  orgAdress: "",
   orgCity: "",
   orgCountry: "",
   orgRor: "",
-  orgRorVersion: "",
   indPosition: "",
   indEmail: "",
   indOrcid: "",
@@ -74,58 +66,6 @@ const blankContact = {
 
 function getBlankContact() {
   return deepCopy(blankContact);
-}
-
-const blankOrganization = {
-  orgNameEn: "",
-  orgNameFr: "",
-  orgDescriptionEn: "",
-  orgDescriptionFr: "",
-  orgSlug: "",
-  orgLogoEn: "",
-  orgLogoFr: "",
-  orgAcceptedNames: [],
-  orgEmail: "",
-  orgURL: "",
-  orgAddress: "",
-  orgCity: "",
-  orgCountry: "",
-  orgRor: "",
-  orgRorVersion: "",
-  status: "",
-  approvedBy: "",
-  approvedAt: null,
-};
-
-function getBlankOrganization() {
-  return deepCopy(blankOrganization);
-}
-
-const blankOrganizationRequest = {
-  orgNameEn: "",
-  orgNameFr: "",
-  orgDescriptionEn: "",
-  orgDescriptionFr: "",
-  orgLogoEn: "",
-  orgLogoFr: "",
-  orgAcceptedNames: [],
-  orgEmail: "",
-  orgURL: "",
-  orgAddress: "",
-  orgCity: "",
-  orgCountry: "",
-  orgRor: "",
-  orgRorVersion: "",
-  requestedBy: "",
-  requestedByEmail: "",
-  requestedFromRegion: "",
-  requestedAt: null,
-  status: "pending",
-  reviewNote: "",
-};
-
-function getBlankOrganizationRequest() {
-  return deepCopy(blankOrganizationRequest);
 }
 
 const blankInstrument = {
@@ -153,8 +93,6 @@ function getBlankPlatform() {
 export {
   getBlankRecord,
   getBlankContact,
-  getBlankOrganization,
-  getBlankOrganizationRequest,
   getBlankInstrument,
   getBlankPlatform,
 };

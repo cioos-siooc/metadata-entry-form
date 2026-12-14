@@ -1,11 +1,21 @@
 import React from "react";
-import { Chip } from "@mui/material";
-import { Check, Close } from "@mui/icons-material";
+import { Chip, Tooltip } from "@mui/material";
+import { Check, Close, Update } from "@mui/icons-material";
+import { Link as RouterLink } from "react-router-dom";
 import { getGridSingleSelectOperators } from "@mui/x-data-grid";
 import regions from "../../regions";
 import licenses from "../../utils/licenses";
 import { percentValid } from "../../utils/validate";
 import CopyableCell from "./CopyableCell";
+import { DOI_STATE_LABELS } from "../Dialogs/DataciteStatusDialog";
+
+// DataCite DOI lifecycle states mapped to MUI chip colors (matches the chip
+// used in the DOI form section so the status reads the same everywhere).
+const DOI_STATE_COLOR = {
+  draft: "default",
+  registered: "warning",
+  findable: "success",
+};
 
 const normalizeForSearch = (s) =>
   (s || "")
@@ -26,6 +36,42 @@ const bilingualQuickFilter = (field) => (value) => {
   };
 };
 
+export const QA_SEVERITY_COLOR = {
+  critical: "error",
+  high: "error",
+  medium: "warning",
+  low: "info",
+};
+export const QA_SEVERITY_ORDER = ["critical", "high", "medium", "low"];
+
+// A record's open findings (no applied/ignored/rejected decision): {count, worst, bySeverity
+// (worst first), outdated, generated}; null if never reviewed. `lastSaved` is record.created,
+// which is really "last updated". ponytail: misses reviewer-version bumps; inputHash catches those.
+export const qaSummary = (qa, lastSaved) => {
+  if (!qa?.generated) return null;
+  const statuses = qa.statuses || {};
+  const open = Object.values(qa.findings || {}).filter(
+    (f) => !statuses[f.id]?.status,
+  );
+  const bySeverity = {};
+  QA_SEVERITY_ORDER.forEach((sev) => {
+    const n = open.filter((f) => f.severity === sev).length;
+    if (n) bySeverity[sev] = n;
+  });
+  return {
+    count: open.length,
+    worst: Object.keys(bySeverity)[0],
+    bySeverity,
+    // `checked`: a later review found the content unchanged, so these results still hold
+    outdated: Boolean(
+      lastSaved &&
+      new Date(lastSaved) >
+        new Date(Math.max(new Date(qa.generated), new Date(qa.checked || 0))),
+    ),
+    generated: qa.generated,
+  };
+};
+
 // ============================================================================
 // Page Configurations
 // ============================================================================
@@ -40,6 +86,8 @@ export const reviewerConfig = {
     "author",
     "identifier",
     "doi",
+    "doiStatus",
+    "qa",
     "abstract",
     "license",
     "boundingBox",
@@ -59,6 +107,8 @@ export const reviewerConfig = {
     progress: true,
     created: true,
     doi: true,
+    doiStatus: true,
+    qa: true,
     identifier: false,
     abstract: false,
     license: false,
@@ -79,12 +129,14 @@ export const reviewerConfig = {
     showDeleteAction: true,
     showCloneAction: true,
     showSubmitAction: false,
+    showReviewerSubmitAction: true, // Draft -> Submitted only; showSubmitAction also adds the owner's "Return to draft"
     showPublishAction: true,
     showUnPublishAction: true,
     showUnSubmitAction: true,
     showTransferButton: true,
     showDownloadButton: true,
     showGithubPublishAction: true,
+    showReviewAction: true,
   },
 
   table: {
@@ -130,13 +182,22 @@ export const publishedConfig = {
 
 export const submissionsConfig = {
   pageId: "submissions",
-  columns: ["status", "progress", "created", "title", "author", "identifier"],
+  columns: [
+    "status",
+    "progress",
+    "created",
+    "title",
+    "author",
+    "identifier",
+    "doiStatus",
+  ],
 
   defaultColumnVisibility: {
     title: true,
     status: true,
     progress: true,
     created: true,
+    doiStatus: true,
     identifier: false,
     author: false,
     actions: true,
@@ -396,9 +457,7 @@ export const createColumns = (language, region, callbacks = {}) => ({
     renderCell: (params) => {
       const licenseData = licenses[params.value];
       const display = licenseData
-        ? licenseData.title?.[language] ||
-          licenseData.title?.en ||
-          params.value
+        ? licenseData.title?.[language] || licenseData.title?.en || params.value
         : params.value || "";
       return (
         <CopyableCell
@@ -471,6 +530,78 @@ export const createColumns = (language, region, callbacks = {}) => ({
       ) : (
         <Close style={{ color: "#bdbdbd" }} fontSize="small" />
       ),
+  },
+
+  doiStatus: {
+    field: "doiStatus",
+    headerName: language === "en" ? "DOI Status" : "Statut DOI",
+    flex: 1,
+    maxWidth: 130,
+    headerAlign: "center",
+    align: "center",
+    type: "singleSelect",
+    valueOptions: [
+      { value: "", label: "—" },
+      { value: "draft", label: DOI_STATE_LABELS.draft[language] },
+      { value: "registered", label: DOI_STATE_LABELS.registered[language] },
+      { value: "findable", label: DOI_STATE_LABELS.findable[language] },
+    ],
+    renderCell: (params) => {
+      const label = DOI_STATE_LABELS[params.value];
+      if (!label) return <span style={{ color: "#bdbdbd" }}>—</span>;
+      return (
+        <Chip
+          label={label[language]}
+          size="small"
+          color={DOI_STATE_COLOR[params.value] || "default"}
+        />
+      );
+    },
+    filterOperators: getStatusFilterOperators(language),
+  },
+
+  // Automated review: open (not rejected) findings, coloured by the worst severity
+  qa: {
+    field: "qa",
+    headerName: language === "en" ? "Review" : "Révision",
+    maxWidth: 100,
+    headerAlign: "center",
+    align: "center",
+    type: "number",
+    valueGetter: (value) => value?.count ?? null,
+    renderCell: (params) => {
+      const qa = params.row.qa;
+      if (!qa) return <span style={{ color: "#bdbdbd" }}>—</span>;
+      const breakdown = Object.entries(qa.bySeverity)
+        .map(([sev, n]) => `${n} ${sev}`)
+        .join(", ");
+      return (
+        <Tooltip
+          title={`${breakdown || (language === "en" ? "No open issues" : "Aucun problème ouvert")} · ${
+            language === "en" ? "reviewed" : "révisée le"
+          } ${new Date(qa.generated).toLocaleString()}${
+            qa.outdated
+              ? language === "en"
+                ? " (outdated)"
+                : " (périmée)"
+              : ""
+          }`}
+        >
+          <Chip
+            label={qa.count}
+            size="small"
+            icon={qa.outdated ? <Update /> : undefined}
+            variant={qa.outdated ? "outlined" : "filled"}
+            color={
+              qa.count ? QA_SEVERITY_COLOR[qa.worst] || "default" : "success"
+            }
+            clickable
+            component={RouterLink}
+            to={`/${language}/${params.row.region || region}/${params.row.userID}/${params.row.recordID}?review=1`}
+          />
+        </Tooltip>
+      );
+    },
   },
 
   boundingBox: {
@@ -617,5 +748,11 @@ export const recordToRow = (record, language, index) => ({
   contacts: record.contacts || [],
   formLanguage: record.language || "",
   doi: !!(record.datasetIdentifier && record.datasetIdentifier !== ""),
+  doiStatus: ["draft", "registered", "findable"].includes(
+    record.doiCreationStatus,
+  )
+    ? record.doiCreationStatus
+    : "",
+  qa: qaSummary(record.qa, record.created),
   fullRecord: record,
 });

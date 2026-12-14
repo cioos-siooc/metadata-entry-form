@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useContext, useEffect, useState, useRef } from "react";
 
 import {
   Paper,
@@ -28,6 +28,7 @@ import {
   validateFieldWarning,
 } from "../../utils/validate";
 import tabs from "../../utils/tabs";
+import { UserContext } from "../../providers/UserProvider";
 
 import GetRegionInfo from "../FormComponents/Regions";
 
@@ -35,7 +36,6 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
   const mounted = useRef(false);
   const [isSubmitting, setSubmitting] = useState(false);
   const [validationWarnings, setValidationWarnings] = useState(false);
-  const [showSubmitButton, setShowSubmitButton] = useState(false);
   const [successDialogOpen, setSuccessDialogOpen] = useState(false);
   const [errorDialogOpen, setErrorDialogOpen] = useState(false);
 
@@ -44,19 +44,18 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
   const validationErrors = getErrorsByTab(record);
   const submitted = record.status === "submitted";
   const regionInfo = GetRegionInfo();
+  const { isReviewer, isAdmin } = useContext(UserContext);
+  // reviewers and admins may submit on the owner's behalf; submitRecord writes to the owner's path
+  const showSubmitButton = userID === record.userID || isReviewer || isAdmin;
 
   useEffect(() => {
     mounted.current = true;
-
-    if (userID === record.userID) {
-      setShowSubmitButton(true);
-    }
 
     const getUrlWarningsByTab = async (recordObj) => {
       const fields = Object.keys(warnings);
 
       const validationPromises = fields.map((field) =>
-        validateFieldWarning(recordObj, field)
+        validateFieldWarning(recordObj, field),
       );
 
       const validationResults = await Promise.all(validationPromises);
@@ -80,7 +79,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
           acc[tab].push(error);
           return acc;
         },
-        {}
+        {},
       );
       if (mounted.current) setValidationWarnings(fieldWarningInfoReduced);
     };
@@ -95,7 +94,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
   return (
     <Paper style={paperClass}>
       <Grid container direction="column" spacing={3}>
-        <Grid >
+        <Grid>
           <Typography>
             <I18n>
               <En>
@@ -125,7 +124,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
           </Typography>
         </Grid>
         {submitted ? (
-          <Grid >
+          <Grid>
             <Typography>
               <I18n>
                 <En>
@@ -175,7 +174,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
           <>
             {recordIsValid(record) ? (
               <>
-                <Grid >
+                <Grid>
                   <Typography>
                     <I18n>
                       <En>
@@ -189,7 +188,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                     </I18n>
                   </Typography>
                 </Grid>
-                <Grid >
+                <Grid>
                   {isSubmitting && <CircularProgress />}
                   {!isSubmitting && showSubmitButton && (
                     <Button
@@ -218,7 +217,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
             ) : (
               <>
                 {/* Errors Section */}
-                <Grid >
+                <Grid>
                   <Typography variant="h5">
                     <I18n>
                       <En>Errors</En>
@@ -227,7 +226,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                   </Typography>
                 </Grid>
 
-                <Grid >
+                <Grid>
                   <Typography>
                     <I18n>
                       <En>
@@ -243,7 +242,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                   </Typography>
                 </Grid>
 
-                <Grid >
+                <Grid>
                   {Object.keys(validationErrors).map((tab) => (
                     <div key={tab}>
                       <Typography variant="h6">
@@ -255,7 +254,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                             <ListItem key={i}>
                               <ListItemText primary={error} />
                             </ListItem>
-                          )
+                          ),
                         )}
                       </List>
                     </div>
@@ -268,7 +267,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
             Object.keys(validationWarnings).length > 0 ? (
               <>
                 {/* Warnings Section Heading */}
-                <Grid >
+                <Grid>
                   <Typography variant="h5">
                     <I18n>
                       <En>Warnings</En>
@@ -277,7 +276,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                   </Typography>
                 </Grid>
 
-                <Grid >
+                <Grid>
                   <Typography>
                     <I18n>
                       <En>
@@ -295,7 +294,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                   </Typography>
                 </Grid>
 
-                <Grid >
+                <Grid>
                   {Object.keys(validationWarnings).map((tab) => (
                     <div key={tab}>
                       <Typography variant="h6">
@@ -307,7 +306,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
                             <ListItem key={i}>
                               <ListItemText primary={error} />
                             </ListItem>
-                          )
+                          ),
                         )}
                       </List>
                     </div>
@@ -350,10 +349,7 @@ const SubmitTab = ({ record, submitRecord, userID, doiUpdated, doiError }) => {
           <Button onClick={() => setSuccessDialogOpen(false)}>OK</Button>
         </DialogActions>
       </Dialog>
-      <Dialog
-        open={errorDialogOpen}
-        onClose={() => setErrorDialogOpen(false)}
-      >
+      <Dialog open={errorDialogOpen} onClose={() => setErrorDialogOpen(false)}>
         <DialogTitle>
           <I18n>
             <En>Submission failed</En>

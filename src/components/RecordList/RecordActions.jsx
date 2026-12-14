@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useContext } from "react";
 import {
   IconButton,
   Tooltip,
@@ -22,14 +22,20 @@ import {
   CloudDownload,
   OpenInNew,
   ChevronRight,
+  FactCheck,
 } from "@mui/icons-material";
 import FileSaver from "file-saver";
 import { getFunctions, httpsCallable } from "firebase/functions";
+import { getDatabase, ref, child, update } from "firebase/database";
+import firebase from "../../firebase";
 import recordToEML from "../../utils/recordToEML";
+import { recordToDataCiteFromPython } from "../../utils/recordToDataCiteFromPython";
 import { getRecordFilename } from "../../utils/misc";
 import { recordIsValid } from "../../utils/validate";
 import regions from "../../regions";
 import { I18n } from "../I18n";
+import { UserContext } from "../../providers/UserProvider";
+import DataciteStatusDialog from "../Dialogs/DataciteStatusDialog";
 
 /**
  * Unified action menu component for record list items.
@@ -45,11 +51,13 @@ const RecordActions = ({
   handlers = {},
   language,
   region,
-  datacitePrefix = "",
   githubPublishEnabled = false,
   size,
   iconButtonClassName,
 }) => {
+  const { doiStatusManagement, publishDoi, registerDoi, hideDoi } =
+    useContext(UserContext);
+
   // Main menu state
   const [anchorEl, setAnchorEl] = useState(null);
   const menuOpen = Boolean(anchorEl);
@@ -58,6 +66,12 @@ const RecordActions = ({
   const [downloadAnchorEl, setDownloadAnchorEl] = useState(null);
   const [publishAnchorEl, setPublishAnchorEl] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+
+  // DataCite status dialog state
+  const [dataciteDialogOpen, setDataciteDialogOpen] = useState(false);
+  const [dataciteDialogMode, setDataciteDialogMode] = useState("publish");
+  const [dataciteDialogLoading, setDataciteDialogLoading] = useState(false);
+  const [pendingRecordAction, setPendingRecordAction] = useState(null);
 
   const downloadMenuOpen = Boolean(downloadAnchorEl);
   const publishMenuOpen = Boolean(publishAnchorEl);
@@ -136,6 +150,18 @@ const RecordActions = ({
         blob = new Blob([JSON.stringify(record, null, 2)], {
           type: `${mimeTypes[fileType]};charset=utf-8`,
         });
+      } else if (fileType === "datacite_json") {
+        // Same attributes the DOI API path sends (real catalogue URL + publisher fallback)
+        const { data } = await recordToDataCiteFromPython(
+          record,
+          language,
+          region,
+          null,
+          { forUpdate: true, forUpload: true },
+        );
+        blob = new Blob([JSON.stringify(data.attributes, null, 2)], {
+          type: `${mimeTypes[fileType]};charset=utf-8`,
+        });
       } else {
         // Server-side conversion
         const functions = getFunctions();
@@ -161,6 +187,94 @@ const RecordActions = ({
     }
   };
 
+  const hasDoi = !!record?.datasetIdentifier;
+  const currentDoiState = record?.doiCreationStatus || "";
+
+  // Extract DOI ID from full URL if needed
+  const extractDoiId = (identifier) => {
+    if (!identifier) return null;
+    return identifier.startsWith("https://doi.org/")
+      ? identifier.replace("https://doi.org/", "")
+      : identifier;
+  };
+
+  const handlePublishClick = (rID, uID) => {
+    if (doiStatusManagement === "form" && hasDoi) {
+      setPendingRecordAction({ recordID: rID, userID: uID });
+      setDataciteDialogMode("publish");
+      setDataciteDialogOpen(true);
+      handleMenuClose();
+    } else {
+      handlers.publish?.(rID, uID);
+      handleMenuClose();
+    }
+  };
+
+  const handleUnpublishClick = (rID, uID) => {
+    if (doiStatusManagement === "form" && currentDoiState === "findable") {
+      setPendingRecordAction({ recordID: rID, userID: uID });
+      setDataciteDialogMode("unpublish");
+      setDataciteDialogOpen(true);
+      handleMenuClose();
+    } else {
+      handlers.unpublish?.(rID, uID);
+      handleMenuClose();
+    }
+  };
+
+  const handleDataciteDialogSelect = async (choice) => {
+    if (!pendingRecordAction) return;
+    const { recordID: rID, userID: uID } = pendingRecordAction;
+    const doi = extractDoiId(record?.datasetIdentifier);
+
+    if (choice !== "skip" && doi) {
+      setDataciteDialogLoading(true);
+      try {
+        let result;
+        if (choice === "findable") {
+          result = await publishDoi({ doi, region });
+        } else if (
+          choice === "registered" &&
+          dataciteDialogMode === "publish"
+        ) {
+          result = await registerDoi({ doi, region });
+        } else if (
+          choice === "registered" &&
+          dataciteDialogMode === "unpublish"
+        ) {
+          result = await hideDoi({ doi, region });
+        }
+        // Persist the new DOI status back to the record so the stored value
+        // stays in sync with DataCite (mirrors the in-form status dropdown).
+        const newState = result?.data?.state || choice;
+        const recordsRef = ref(
+          getDatabase(firebase),
+          `${region}/users/${uID}/records`,
+        );
+        await update(child(recordsRef, rID), { doiCreationStatus: newState });
+      } catch (err) {
+        console.error("DataCite state transition failed:", err);
+      } finally {
+        setDataciteDialogLoading(false);
+      }
+    }
+
+    setDataciteDialogOpen(false);
+    setPendingRecordAction(null);
+
+    if (dataciteDialogMode === "publish") {
+      handlers.publish?.(rID, uID);
+    } else {
+      handlers.unpublish?.(rID, uID);
+    }
+  };
+
+  const handleDataciteDialogClose = () => {
+    if (dataciteDialogLoading) return;
+    setDataciteDialogOpen(false);
+    setPendingRecordAction(null);
+  };
+
   // Determine what publishing actions are available
   const hasPublishActions =
     (isSubmitted && actions.showPublishAction) ||
@@ -168,12 +282,22 @@ const RecordActions = ({
     (isSubmitted && actions.showUnSubmitAction) ||
     ((isSubmitted || isPublished) && actions.showGithubPublishAction) ||
     (isDraft && actions.showSubmitAction) ||
+    (isDraft && actions.showReviewerSubmitAction) ||
     (!isDraft && actions.showSubmitAction);
 
   // Check if we need dividers
-  const hasBasicActions = actions.showViewAction || actions.showEditAction || actions.showCloneAction || actions.showTransferButton;
+  const hasBasicActions =
+    actions.showViewAction ||
+    actions.showEditAction ||
+    actions.showCloneAction ||
+    actions.showTransferButton;
   const showCatalogueDivider = isPublished && catalogueURL;
-  const showDeleteDivider = actions.showDeleteAction && (hasBasicActions || hasPublishActions || actions.showDownloadButton || showCatalogueDivider);
+  const showDeleteDivider =
+    actions.showDeleteAction &&
+    (hasBasicActions ||
+      hasPublishActions ||
+      actions.showDownloadButton ||
+      showCatalogueDivider);
 
   // Icon size based on context
   const iconProps = size === "small" ? { fontSize: "small" } : {};
@@ -211,7 +335,7 @@ const RecordActions = ({
             <I18n en="Edit" fr="Modifier" />
           )}
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -231,7 +355,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Clone" fr="Dupliquer" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -251,7 +375,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Transfer" fr="Transférer" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -275,7 +399,7 @@ const RecordActions = ({
           <I18n en="Publishing" fr="Publication" />
         </ListItemText>
         <ChevronRight fontSize="small" sx={{ ml: 1 }} />
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -295,7 +419,27 @@ const RecordActions = ({
           <I18n en="Download" fr="Télécharger" />
         </ListItemText>
         <ChevronRight fontSize="small" sx={{ ml: 1 }} />
-      </MenuItem>
+      </MenuItem>,
+    );
+  }
+
+  // Automated review
+  if (actions.showReviewAction) {
+    menuItems.push(
+      <MenuItem
+        key="review"
+        onClick={() => {
+          handlers.review?.(recordID, userID);
+          handleMenuClose();
+        }}
+      >
+        <ListItemIcon sx={menuItemIconStyle}>
+          <FactCheck fontSize="small" />
+        </ListItemIcon>
+        <ListItemText>
+          <I18n en="Run automated review" fr="Lancer la révision automatisée" />
+        </ListItemText>
+      </MenuItem>,
     );
   }
 
@@ -317,7 +461,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Open in catalogue" fr="Ouvrir dans le catalogue" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -343,7 +487,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Delete" fr="Supprimer" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -351,7 +495,10 @@ const RecordActions = ({
   const publishMenuItems = [];
 
   // Submit (Draft -> Submitted)
-  if (isDraft && actions.showSubmitAction) {
+  if (
+    isDraft &&
+    (actions.showSubmitAction || actions.showReviewerSubmitAction)
+  ) {
     publishMenuItems.push(
       <MenuItem
         key="submit"
@@ -367,7 +514,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Submit for review" fr="Soumettre pour examen" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -387,7 +534,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Return to draft" fr="Revenir au brouillon" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -396,10 +543,7 @@ const RecordActions = ({
     publishMenuItems.push(
       <MenuItem
         key="publish"
-        onClick={() => {
-          handlers.publish?.(recordID, userID);
-          handleMenuClose();
-        }}
+        onClick={() => handlePublishClick(recordID, userID)}
       >
         <ListItemIcon sx={menuItemIconStyle}>
           <Publish fontSize="small" />
@@ -407,7 +551,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Publish" fr="Publier" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -416,10 +560,7 @@ const RecordActions = ({
     publishMenuItems.push(
       <MenuItem
         key="unpublish"
-        onClick={() => {
-          handlers.unpublish?.(recordID, userID);
-          handleMenuClose();
-        }}
+        onClick={() => handleUnpublishClick(recordID, userID)}
       >
         <ListItemIcon sx={menuItemIconStyle}>
           <Eject fontSize="small" />
@@ -427,7 +568,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Un-publish" fr="Dépublier" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -447,7 +588,7 @@ const RecordActions = ({
         <ListItemText>
           <I18n en="Return to draft" fr="Revenir au brouillon" />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
@@ -481,13 +622,25 @@ const RecordActions = ({
             }
           />
         </ListItemText>
-      </MenuItem>
+      </MenuItem>,
     );
   }
 
   return (
     <div>
-      <Tooltip title={<I18n en="Actions" fr="Actions" />} disableHoverListener={menuOpen}>
+      <DataciteStatusDialog
+        open={dataciteDialogOpen}
+        onClose={handleDataciteDialogClose}
+        onSelect={handleDataciteDialogSelect}
+        mode={dataciteDialogMode}
+        currentDoiState={currentDoiState}
+        loading={dataciteDialogLoading}
+      />
+
+      <Tooltip
+        title={<I18n en="Actions" fr="Actions" />}
+        disableHoverListener={menuOpen}
+      >
         <span>
           <IconButton
             {...buttonProps}
@@ -554,9 +707,7 @@ const RecordActions = ({
         <MenuItem onClick={() => handleDownloadRecord("iso19115-3_xml")}>
           ISO 19115-3 XML
         </MenuItem>
-        <MenuItem onClick={() => handleDownloadRecord("yaml")}>
-          YAML
-        </MenuItem>
+        <MenuItem onClick={() => handleDownloadRecord("yaml")}>YAML</MenuItem>
         <MenuItem onClick={() => handleDownloadRecord("erddap")}>
           ERDDAP snippet
         </MenuItem>

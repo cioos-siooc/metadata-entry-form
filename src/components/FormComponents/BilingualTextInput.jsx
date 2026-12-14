@@ -7,11 +7,12 @@ import {
   CircularProgress,
   Tooltip,
 } from "@mui/material";
+import * as Sentry from "@sentry/react";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Checkbox from "@mui/material/Checkbox";
 import TranslateIcon from "@mui/icons-material/Translate";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
 import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
 import { UserContext } from "../../providers/UserProvider";
@@ -32,6 +33,7 @@ const BilingualTextInput = ({
   const { translate } = useContext(UserContext);
   const [awaitingTranslation, setAwaitingTranslation] = useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
+  const [translationFailed, setTranslationFailed] = useState(false);
 
   const { language } = useParams();
   let languages;
@@ -51,7 +53,9 @@ const BilingualTextInput = ({
       [alternateLanguage]: {
         verified: checked,
         ...(!checked && {
-          message: translationMessage || "text translated using Cohere / texte traduit à l'aide de Cohere",
+          message:
+            translationMessage ||
+            "text translated using Cohere / texte traduit à l'aide de Cohere",
         }),
       },
     };
@@ -64,8 +68,8 @@ const BilingualTextInput = ({
       [e.target.name]: e.target.value,
       ...(e.target.name === alternateLanguage &&
         e.target.value && {
-        translations: translations || setTranslationData({}, false),
-      }),
+          translations: translations || setTranslationData({}, false),
+        }),
     };
     const newDataEvent = { target: { name, value: newData } };
     onChange(newDataEvent);
@@ -154,13 +158,20 @@ const BilingualTextInput = ({
                     }
                     onClick={() => {
                       setAwaitingTranslation(true);
+                      setTranslationFailed(false);
 
-                      translate({ text: value[lang], fromLang: lang }).then(
-                        (result) => {
+                      translate({ text: value[lang], fromLang: lang })
+                        .then((result) => {
                           setAwaitingTranslation(false);
                           const data = result.data;
-                          const translation = typeof data === "object" ? data.translatedText : data;
-                          const translationMsg = typeof data === "object" ? data.translationMessage : undefined;
+                          const translation =
+                            typeof data === "object"
+                              ? data.translatedText
+                              : data;
+                          const translationMsg =
+                            typeof data === "object"
+                              ? data.translationMessage
+                              : undefined;
                           handleEvent({
                             target: {
                               name: alternateLanguage,
@@ -171,11 +182,27 @@ const BilingualTextInput = ({
                           const newData = {
                             ...value,
                             [alternateLanguage]: translation,
-                            translations: setTranslationData(value.translations, false, translationMsg),
+                            translations: setTranslationData(
+                              value.translations,
+                              false,
+                              translationMsg,
+                            ),
                           };
                           onChange({ target: { name, value: newData } });
-                        }
-                      );
+                        })
+                        .catch((err) => {
+                          setAwaitingTranslation(false);
+                          setTranslationFailed(true);
+                          Sentry.captureException(err, {
+                            tags: { feature: "translation", code: err.code },
+                            extra: {
+                              field: name,
+                              fromLang: lang,
+                              textLength: value[lang]?.length,
+                              details: err.details,
+                            },
+                          });
+                        });
                     }}
                   >
                     <I18n>
@@ -220,6 +247,21 @@ const BilingualTextInput = ({
                 </IconButton>
               </Tooltip>
 
+              {translationFailed && (
+                <span style={{ color: "red" }}>
+                  <I18n>
+                    <En>
+                      Translation failed. The error has been reported, please
+                      try again later.
+                    </En>
+                    <Fr>
+                      La traduction a échoué. L'erreur a été signalée, veuillez
+                      réessayer plus tard.
+                    </Fr>
+                  </I18n>
+                </span>
+              )}
+
               {textTooBig && (
                 <I18n>
                   <En>
@@ -227,8 +269,8 @@ const BilingualTextInput = ({
                     {MAX_TRANSLATE_SIZE} characters.
                   </En>
                   <Fr>
-                    La traduction est désactivée car le texte est plus grand
-                    que {MAX_TRANSLATE_SIZE} caractères.
+                    La traduction est désactivée car le texte est plus grand que{" "}
+                    {MAX_TRANSLATE_SIZE} caractères.
                   </Fr>
                 </I18n>
               )}

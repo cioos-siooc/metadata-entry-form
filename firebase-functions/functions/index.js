@@ -1,9 +1,18 @@
 const admin = require("firebase-admin");
-admin.initializeApp();
-
 const { translate } = require("./translate");
 const { checkURLActive } = require("./serverUtils");
-const { createDraftDoi, updateDraftDoi, deleteDraftDoi, getDoiStatus, getCredentialsStored, getDatacitePrefix, testDataciteCredentials } = require("./datacite");
+const {
+  createDraftDoi,
+  updateDraftDoi,
+  deleteDraftDoi,
+  getDoiStatus,
+  getCredentialsStored,
+  getDatacitePrefix,
+  testDataciteCredentials,
+  publishDoi,
+  registerDoi,
+  hideDoi,
+} = require("./datacite");
 const { notifyReviewer, notifyUser } = require("./notify");
 const {
   updatesRecordCreate,
@@ -12,10 +21,15 @@ const {
   downloadRecord,
   regenerateXMLforRecord,
 } = require("./updates");
-const { 
-  githubPublishRecord, 
-  processOrganizationTask
-} = require("./githubPublish");
+const { githubPublishRecord } = require("./githubPublish");
+const {
+  shareRecord,
+  unshareRecord,
+  claimInvites,
+  transferRecord,
+} = require("./sharing");
+
+admin.initializeApp();
 
 exports.translate = translate;
 exports.notifyReviewer = notifyReviewer;
@@ -33,5 +47,11 @@ exports.checkURLActive = checkURLActive;
 exports.getCredentialsStored = getCredentialsStored;
 exports.getDatacitePrefix = getDatacitePrefix;
 exports.testDataciteCredentials = testDataciteCredentials;
+exports.publishDoi = publishDoi;
+exports.registerDoi = registerDoi;
+exports.hideDoi = hideDoi;
 exports.githubPublishRecord = githubPublishRecord;
-exports.processOrganizationTask = processOrganizationTask;
+exports.shareRecord = shareRecord;
+exports.unshareRecord = unshareRecord;
+exports.claimInvites = claimInvites;
+exports.transferRecord = transferRecord;
