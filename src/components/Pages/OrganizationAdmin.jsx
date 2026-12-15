@@ -24,7 +24,9 @@ import {
   Tabs,
   TextField,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
+import { ChevronRight } from "@mui/icons-material";
 import { useParams } from "react-router-dom";
 import { getDatabase, ref, get } from "firebase/database";
 
@@ -63,6 +65,78 @@ const STATE_LABELS = {
   merged: { en: "Merged", fr: "Fusionnée" },
   rejected: { en: "Not an organization", fr: "Pas une organisation" },
 };
+
+// One bordered frame per list, a divider between rows, so each item reads as one.
+const LIST_FRAME_SX = {
+  border: 1,
+  borderColor: "divider",
+  borderRadius: 1,
+  overflow: "hidden",
+};
+const ROW_SX = {
+  py: 1.25,
+  gap: 2,
+  alignItems: "center",
+  "&:last-of-type": { borderBottom: 0 },
+};
+
+/** A list entry's state, right-aligned: quiet when routine, a chip when it needs a look. */
+function EntryStatus({ entry, blockingCount }) {
+  return (
+    <Stack
+      direction="row"
+      spacing={1}
+      alignItems="center"
+      flexWrap="wrap"
+      useFlexGap
+      sx={{
+        flexShrink: 0,
+        justifyContent: { xs: "flex-start", sm: "flex-end" },
+        maxWidth: { sm: "45%" },
+      }}
+    >
+      {blockingCount > 0 && (
+        <Chip
+          size="small"
+          color="warning"
+          label={
+            <I18n
+              en={`Blocks ${blockingCount} record(s)`}
+              fr={`Bloque ${blockingCount} fiche(s)`}
+            />
+          }
+        />
+      )}
+      {entry.state === "unverified" && (
+        <Typography variant="caption" color="textSecondary">
+          <I18n {...STATE_LABELS.unverified} />
+        </Typography>
+      )}
+      {entry.state === "merged" && (
+        <Chip
+          size="small"
+          variant="outlined"
+          color="info"
+          // info.dark keeps small chip text above 4.5:1 on white.
+          sx={{ color: "info.dark" }}
+          label={<I18n {...STATE_LABELS.merged} />}
+        />
+      )}
+      {entry.state === "rejected" && (
+        <Chip
+          size="small"
+          variant="outlined"
+          color="error"
+          label={<I18n {...STATE_LABELS.rejected} />}
+        />
+      )}
+    </Stack>
+  );
+}
+
+// Review dialogs take the whole screen on phones, where margins would squeeze the form.
+const usePhoneDialog = () =>
+  useMediaQuery((theme) => theme.breakpoints.down("sm"));
 
 const errorMessage = (error) =>
   error?.details?.message || error?.message || String(error);
@@ -138,6 +212,7 @@ function RecordReviewDialog({
   onClose,
   onDone,
 }) {
+  const fullScreen = usePhoneDialog();
   const { reviewOrganization } = useContext(UserContext);
   const record = useOrganizationRecord(slug);
   const [draft, setDraft] = useState(null);
@@ -180,9 +255,15 @@ function RecordReviewDialog({
     mode === "reject";
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md">
+    <Dialog
+      open
+      onClose={onClose}
+      fullWidth
+      maxWidth="md"
+      fullScreen={fullScreen}
+    >
       <DialogTitle>{index[slug]?.display || slug}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap">
           <Chip label={<I18n {...STATE_LABELS[curation.state]} />} />
           {curation.mergedInto && (
@@ -209,7 +290,13 @@ function RecordReviewDialog({
           )}
           <Chip variant="outlined" label={slug} />
         </Stack>
-        <Tabs value={mode} onChange={(e, next) => setMode(next)} sx={{ mb: 2 }}>
+        <Tabs
+          value={mode}
+          onChange={(e, next) => setMode(next)}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          sx={{ mb: 2 }}
+        >
           <Tab value="approve" label={<I18n en="Approve" fr="Approuver" />} />
           <Tab value="merge" label={<I18n en="Merge" fr="Fusionner" />} />
           <Tab
@@ -304,14 +391,6 @@ function RequestReviewDialog({
     ...blankOrganizationDraft(),
     ...request,
   });
-  const [mode, setMode] = useState("create");
-  // null until the reviewer edits it: the slug follows the official name till then.
-  const [slugInput, setSlugInput] = useState(null);
-  const [aliasOf, setAliasOf] = useState("");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
   const duplicates = useMemo(
     () =>
       [request.nameEn, request.nameFr, request.acronym]
@@ -321,6 +400,21 @@ function RequestReviewDialog({
         .slice(0, 5),
     [request, index],
   );
+
+  // A request that matches the list most likely names an organization already in it:
+  // open on linking, with the exact match (same identifier) preselected.
+  const [mode, setMode] = useState(() =>
+    duplicates.length > 0 ? "alias" : "create",
+  );
+  // null until the reviewer edits it: the slug follows the official name till then.
+  const [slugInput, setSlugInput] = useState(null);
+  const [aliasOf, setAliasOf] = useState(() => {
+    const exact = slugify(primaryName(draft));
+    return index?.[exact] ? exact : "";
+  });
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const slug = slugInput ?? slugify(primaryName(draft));
   const slugTaken = Boolean(index?.[slug]);
@@ -347,13 +441,20 @@ function RequestReviewDialog({
     }
   };
 
+  const fullScreen = usePhoneDialog();
   const ready =
     (mode === "create" && slugValid && draftIsValid(draft)) ||
     (mode === "alias" && aliasOf) ||
     mode === "reject";
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md">
+    <Dialog
+      open
+      onClose={onClose}
+      fullWidth
+      maxWidth="md"
+      fullScreen={fullScreen}
+    >
       <DialogTitle>
         {request.nameEn || request.nameFr}
         <Typography variant="body2" color="textSecondary">
@@ -363,7 +464,7 @@ function RequestReviewDialog({
           />
         </Typography>
       </DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         {duplicates.length > 0 && (
           <Alert severity="info" sx={{ mb: 2 }}>
             <I18n
@@ -373,7 +474,13 @@ function RequestReviewDialog({
             {duplicates.map((e) => organizationLabel(e, language)).join("; ")}
           </Alert>
         )}
-        <Tabs value={mode} onChange={(e, next) => setMode(next)} sx={{ mb: 2 }}>
+        <Tabs
+          value={mode}
+          onChange={(e, next) => setMode(next)}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          sx={{ mb: 2 }}
+        >
           <Tab
             value="create"
             label={<I18n en="Add to the list" fr="Ajouter à la liste" />}
@@ -576,8 +683,8 @@ export default function OrganizationAdmin() {
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
         <Typography variant="caption" color="textSecondary">
           <I18n
-            en={`Last sync: ${(meta?.syncedAt || "never").slice(0, 16)}`}
-            fr={`Dernière synchronisation : ${(meta?.syncedAt || "jamais").slice(0, 16)}`}
+            en={`Last sync: ${(meta?.syncedAt || "never").slice(0, 16).replace("T", " ")}`}
+            fr={`Dernière synchronisation : ${(meta?.syncedAt || "jamais").slice(0, 16).replace("T", " ")}`}
           />
         </Typography>
         <Button size="small" onClick={sync} disabled={syncing}>
@@ -597,13 +704,19 @@ export default function OrganizationAdmin() {
         </Alert>
       )}
 
-      <Tabs value={tab} onChange={(e, next) => setTab(next)} sx={{ mb: 1 }}>
+      <Tabs
+        value={tab}
+        onChange={(e, next) => setTab(next)}
+        variant="scrollable"
+        allowScrollButtonsMobile
+        sx={{ mb: 1 }}
+      >
         <Tab
           value="review"
           label={
             <I18n
-              en={`From cioos-commons, awaiting approval (${entries.length - approvedCount})`}
-              fr={`De cioos-commons, à approuver (${entries.length - approvedCount})`}
+              en={`Awaiting approval (${entries.length - approvedCount})`}
+              fr={`À approuver (${entries.length - approvedCount})`}
             />
           }
         />
@@ -657,27 +770,39 @@ export default function OrganizationAdmin() {
       </Typography>
 
       {tab === "requests" ? (
-        <List>
-          {pendingRequests.length === 0 && (
-            <Typography color="textSecondary">
-              <I18n en="No pending requests." fr="Aucune demande en attente." />
-            </Typography>
-          )}
-          {pendingRequests.map(([id, request]) => (
-            <ListItemButton key={id} onClick={() => setOpenRequest(id)}>
-              <ListItemText
-                primary={request.nameEn || request.nameFr}
-                secondary={[
-                  regions[request.region]?.title[language] || request.region,
-                  (request.requestedAt || "").slice(0, 10),
-                  request.website,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              />
-            </ListItemButton>
-          ))}
-        </List>
+        pendingRequests.length === 0 ? (
+          <Typography color="textSecondary" sx={{ py: 2 }}>
+            <I18n
+              en="No pending requests. New ones appear here when a user asks for an organization the list does not have."
+              fr="Aucune demande en attente. Les nouvelles apparaissent ici quand un utilisateur demande une organisation absente de la liste."
+            />
+          </Typography>
+        ) : (
+          <List disablePadding sx={LIST_FRAME_SX}>
+            {pendingRequests.map(([id, request]) => (
+              <ListItemButton
+                key={id}
+                divider
+                onClick={() => setOpenRequest(id)}
+                sx={ROW_SX}
+              >
+                <ListItemText
+                  sx={{ my: 0 }}
+                  primary={request.nameEn || request.nameFr}
+                  slotProps={{ primary: { sx: { fontWeight: 500 } } }}
+                  secondary={[
+                    regions[request.region]?.title[language] || request.region,
+                    (request.requestedAt || "").slice(0, 10),
+                    request.website,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+                <ChevronRight color="action" />
+              </ListItemButton>
+            ))}
+          </List>
+        )
       ) : (
         <>
           <Stack
@@ -739,58 +864,94 @@ export default function OrganizationAdmin() {
               }
             />
           </Stack>
-          <List dense>
-            {listed.slice(0, shown).map((entry) => (
-              <ListItemButton
-                key={entry.slug}
-                onClick={() => setOpenSlug(entry.slug)}
-              >
-                <ListItemText
-                  primary={
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <span>{organizationLabel(entry, language)}</span>
-                      {entry.acronyms?.length > 0 && (
-                        <Typography variant="body2" color="textSecondary">
-                          ({entry.acronyms.join(", ")})
-                        </Typography>
-                      )}
-                      {entry.state !== "verified" && (
-                        <Chip
-                          size="small"
-                          variant="outlined"
-                          label={<I18n {...STATE_LABELS[entry.state]} />}
-                        />
-                      )}
-                      {blocking[entry.slug] > 0 && (
-                        <Chip
-                          size="small"
-                          color="warning"
-                          label={
-                            <I18n
-                              en={`Blocks ${blocking[entry.slug]} record(s)`}
-                              fr={`Bloque ${blocking[entry.slug]} fiche(s)`}
-                            />
-                          }
-                        />
-                      )}
-                    </Stack>
-                  }
-                  secondary={[
-                    entry.mergedInto && `→ ${entry.mergedInto}`,
-                    [entry.city, entry.province, entry.country]
-                      .filter(Boolean)
-                      .join(", "),
-                    entry.website,
-                    (entry.regions || []).join(", "),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+          {listed.length === 0 ? (
+            <Typography color="textSecondary" sx={{ py: 2 }}>
+              {query || regionFilter !== "all" || blockingOnly ? (
+                <I18n
+                  en="No organizations match the search and filters."
+                  fr="Aucune organisation ne correspond à la recherche et aux filtres."
                 />
-              </ListItemButton>
-            ))}
-          </List>
+              ) : tab === "approved" ? (
+                <I18n
+                  en="No organization is approved yet."
+                  fr="Aucune organisation n'est encore approuvée."
+                />
+              ) : (
+                <I18n
+                  en="Every organization in the list is approved."
+                  fr="Toutes les organisations de la liste sont approuvées."
+                />
+              )}
+            </Typography>
+          ) : (
+            <List disablePadding sx={LIST_FRAME_SX}>
+              {listed.slice(0, shown).map((entry) => {
+                const target =
+                  entry.mergedInto && index?.[entry.mergedInto]
+                    ? organizationLabel(index[entry.mergedInto], language)
+                    : entry.mergedInto;
+                return (
+                  <ListItemButton
+                    key={entry.slug}
+                    divider
+                    onClick={() => setOpenSlug(entry.slug)}
+                    sx={ROW_SX}
+                  >
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={{ xs: 0.5, sm: 2 }}
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        alignItems: { xs: "flex-start", sm: "center" },
+                      }}
+                    >
+                      <ListItemText
+                        sx={{ my: 0, minWidth: 0 }}
+                        primary={
+                          <>
+                            <Box component="span" sx={{ fontWeight: 500 }}>
+                              {organizationLabel(entry, language)}
+                            </Box>
+                            {entry.acronyms?.length > 0 && (
+                              <Box
+                                component="span"
+                                sx={{ color: "text.secondary", ml: 1 }}
+                              >
+                                {entry.acronyms.join(", ")}
+                              </Box>
+                            )}
+                          </>
+                        }
+                        secondary={[
+                          target &&
+                            (language === "fr"
+                              ? `Fusionnée avec ${target}`
+                              : `Merged into ${target}`),
+                          [entry.city, entry.province, entry.country]
+                            .filter(Boolean)
+                            .join(", "),
+                          entry.website,
+                          (entry.regions || [])
+                            .map((r) => regions[r]?.title[language] || r)
+                            .join(", "),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      />
+                      <EntryStatus
+                        entry={entry}
+                        blockingCount={blocking[entry.slug] || 0}
+                      />
+                    </Stack>
+                    <ChevronRight color="action" />
+                  </ListItemButton>
+                );
+              })}
+            </List>
+          )}
           {listed.length > shown && (
-            <Button onClick={() => setShown((n) => n + PAGE)}>
+            <Button sx={{ mt: 2 }} onClick={() => setShown((n) => n + PAGE)}>
               <I18n
                 en={`Show more (${listed.length - shown} left)`}
                 fr={`Afficher plus (${listed.length - shown} restantes)`}
