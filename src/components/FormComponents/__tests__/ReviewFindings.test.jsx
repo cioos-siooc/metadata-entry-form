@@ -524,10 +524,15 @@ describe("<ReviewFindings /> Collection findings", () => {
     expect(screen.getByText(/unknown policy/i)).toBeTruthy();
   });
 
-  it("asks why the link is kept when rejecting", () => {
+  it("keeps the link on Reject straight away, with no note to fill in", () => {
+    set.mockClear();
     renderCollection(collectionFinding("x", "open"));
     fireEvent.click(screen.getByRole("button", { name: /reject/i }));
-    expect(screen.getByLabelText(/why keep this link/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/note/i)).toBeNull();
+    expect(set).toHaveBeenCalledWith(
+      expect.stringMatching(/\/qa\/statuses\/x$/),
+      { status: "rejected" },
+    );
   });
 
   it("offers no Restore once a removal is saved, but does for other decisions", () => {

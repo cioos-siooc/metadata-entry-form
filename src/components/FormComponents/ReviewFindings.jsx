@@ -892,16 +892,7 @@ const FindingCard = ({
             size="small"
             fullWidth
             autoFocus
-            label={
-              collection ? (
-                <I18n
-                  en="Why keep this link? (optional)"
-                  fr="Pourquoi garder ce lien? (facultatif)"
-                />
-              ) : (
-                <I18n en="Note (optional)" fr="Note (facultative)" />
-              )
-            }
+            label={<I18n en="Note (optional)" fr="Note (facultative)" />}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setRejecting(false)}
@@ -977,7 +968,12 @@ const FindingCard = ({
                   size="small"
                   variant="text"
                   color="error"
-                  onClick={() => setRejecting(true)}
+                  // A Collection card's Reject just keeps the link: no note to ask for
+                  onClick={() =>
+                    collection
+                      ? onSetStatus({ status: "rejected" })
+                      : setRejecting(true)
+                  }
                 >
                   <I18n en="Reject" fr="Rejeter" />
                 </Button>
