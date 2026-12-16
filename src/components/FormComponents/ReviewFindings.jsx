@@ -39,6 +39,7 @@ import {
   ExpandMore,
   FactCheck,
   InfoOutlined,
+  MailOutlined,
   Report,
   Update,
   WarningAmber,
@@ -497,13 +498,214 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
   );
 };
 
+// notifyCollectionCustodian allows one email a day per finding; the button waits the same
+const RESEND_AFTER_MS = 24 * 60 * 60 * 1000;
+
+// A finding's custodian emails (qa/notifications/{id}), oldest first
+const sendLog = (log) =>
+  asList(log)
+    .filter((n) => n && n.at)
+    .sort((a, b) => a.at.localeCompare(b.at));
+
+// "Dec 14, 2026, 3:02 p.m. by rev@… (to a@…, b@…)": one string, in the form's language
+const describeSend = (n, language) =>
+  language === "fr"
+    ? `${formatWhen(n.at, language)} par ${n.by} (à ${asList(n.to).join(", ")})`
+    : `${formatWhen(n.at, language)} by ${n.by} (to ${asList(n.to).join(", ")})`;
+
+const NOTIFY_ERROR = {
+  "failed-precondition": {
+    en: "This Collection has no email address to notify.",
+    fr: "Cette collection n'a aucune adresse courriel à aviser.",
+  },
+  "resource-exhausted": {
+    en: "The custodian was emailed less than a day ago.",
+    fr: "Le dépositaire a reçu un courriel il y a moins d'un jour.",
+  },
+  "permission-denied": {
+    en: "Only reviewers and admins can notify the custodian.",
+    fr: "Seuls les réviseurs et les administrateurs peuvent aviser le dépositaire.",
+  },
+  // Opening the window only loads the preview: nothing was being sent
+  load: {
+    en: "The email preview couldn't be loaded. Try again later.",
+    fr: "L'aperçu du courriel n'a pas pu être chargé. Réessayez plus tard.",
+  },
+  other: {
+    en: "The email couldn't be sent. Try again later.",
+    fr: "Le courriel n'a pas pu être envoyé. Réessayez plus tard.",
+  },
+};
+
+// The email to a Needs-approval Collection's custodian, previewed by the server exactly as it
+// would be sent; Send sends it. Earlier sends are listed, and Send waits out the 24 hours.
+const NotifyDialog = ({ open, onClose, onNotify, sends }) => {
+  const { language } = useParams();
+  const [email, setEmail] = useState(null);
+  const [error, setError] = useState(null);
+  const [sending, setSending] = useState(false);
+  const lastSend = sends[sends.length - 1];
+  const nextSendAt =
+    lastSend && new Date(Date.parse(lastSend.at) + RESEND_AFTER_MS);
+  const waiting = Boolean(nextSendAt) && nextSendAt > new Date();
+  const errorCode = (e) => {
+    const code = String(e?.code || "").replace(/^functions\//, "");
+    return NOTIFY_ERROR[code] ? code : "other";
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let current = true;
+    setEmail(null);
+    setError(null);
+    onNotify({ preview: true })
+      .then((r) => current && setEmail(r.data))
+      .catch((e) => {
+        const code = errorCode(e);
+        if (current) setError(code === "other" ? "load" : code);
+      });
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      // The function logs the send in qa; the form's record listener picks it up.
+      await onNotify({});
+      onClose();
+    } catch (e) {
+      setError(errorCode(e));
+    }
+    setSending(false);
+  };
+
+  const header = (label, value) => (
+    <TableRow>
+      <TableCell component="th" scope="row" sx={{ width: "7rem" }}>
+        {label}
+      </TableCell>
+      <TableCell>{value}</TableCell>
+    </TableRow>
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="md"
+      fullWidth
+      aria-labelledby="notify-custodian-title"
+    >
+      <DialogTitle id="notify-custodian-title" sx={{ pb: 1 }}>
+        <I18n
+          en="Email the Collection's custodian"
+          fr="Envoyer un courriel au dépositaire de la collection"
+        />
+      </DialogTitle>
+      <DialogContent>
+        {!email && !error && <LinearProgress aria-label="Loading email" />}
+        {email && (
+          <>
+            <Table
+              size="small"
+              sx={{
+                "& th, & td": { px: 0, overflowWrap: "anywhere" },
+                "& th": { color: "text.secondary", fontWeight: 400 },
+              }}
+            >
+              <TableBody>
+                {header(<I18n en="To" fr="À" />, asList(email.to).join(", "))}
+                {header(<I18n en="Reply to" fr="Répondre à" />, email.replyTo)}
+                {header(<I18n en="Subject" fr="Objet" />, email.subject)}
+              </TableBody>
+            </Table>
+            {/* The server escapes record text; the sandbox keeps the HTML inert anyway */}
+            <Box
+              component="iframe"
+              title="Email preview"
+              sandbox=""
+              srcDoc={email.html}
+              sx={{
+                mt: 2,
+                width: "100%",
+                height: 360,
+                border: 1,
+                borderColor: "divider",
+                borderRadius: 1,
+                bgcolor: "#fff",
+              }}
+            />
+          </>
+        )}
+        {sends.length > 0 && (
+          // Same light grey the form uses for other highlighted boxes
+          <Box sx={{ mt: 2, p: 1.5, borderRadius: 1, bgcolor: "#00000015" }}>
+            <Typography
+              variant="subtitle1"
+              component="h3"
+              sx={{ fontWeight: "bold" }}
+            >
+              <I18n
+                en="The reviewer has reached out to the custodians. Email history:"
+                fr="Le réviseur a communiqué avec les dépositaires. Historique des courriels :"
+              />
+            </Typography>
+            <Box component="ol" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+              {sends.map((n) => (
+                <Typography
+                  key={n.at}
+                  component="li"
+                  variant="body2"
+                  color="text.secondary"
+                >
+                  {describeSend(n, language)}
+                </Typography>
+              ))}
+            </Box>
+          </Box>
+        )}
+        {waiting && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {language === "fr"
+              ? `Vous pourrez renvoyer après le ${formatWhen(nextSendAt.toISOString(), language)}`
+              : `You can send again after ${formatWhen(nextSendAt.toISOString(), language)}`}
+          </Typography>
+        )}
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            <I18n {...NOTIFY_ERROR[error]} />
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>
+          <I18n en="Cancel" fr="Annuler" />
+        </Button>
+        <Button
+          variant="contained"
+          disabled={!email || sending || waiting}
+          onClick={send}
+        >
+          <I18n en="Send email" fr="Envoyer le courriel" />
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 const FindingCard = ({
   f,
   status,
   pending,
+  notifications,
   onGoToTab,
   onPreview,
   onSetStatus,
+  onNotify,
 }) => {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
@@ -523,6 +725,11 @@ const FindingCard = ({
     onSetStatus({ status: "rejected", note });
     setRejecting(false);
   };
+
+  // Needs approval: email the Collection's custodian before deciding
+  const [notifying, setNotifying] = useState(false);
+  const canNotify = !decided && policy === "byRequest" && Boolean(onNotify);
+  const sends = canNotify ? sendLog(notifications) : [];
 
   return (
     <Box
@@ -642,6 +849,36 @@ const FindingCard = ({
         </Collapse>
       )}
 
+      {canNotify && (
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          useFlexGap
+          sx={{ mt: 0.5, flexWrap: "wrap" }}
+        >
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<MailOutlined />}
+            onClick={() => setNotifying(true)}
+            sx={{ ml: -0.5, whiteSpace: "nowrap" }}
+          >
+            {sends.length ? (
+              <I18n en="Notify again" fr="Aviser de nouveau" />
+            ) : (
+              <I18n en="Notify custodian" fr="Aviser le dépositaire" />
+            )}
+          </Button>
+          <NotifyDialog
+            open={notifying}
+            onClose={() => setNotifying(false)}
+            onNotify={onNotify}
+            sends={sends}
+          />
+        </Stack>
+      )}
+
       {rejecting ? (
         <Box
           component="form"
@@ -691,12 +928,13 @@ const FindingCard = ({
         <Stack
           direction="row"
           spacing={1}
-          flexWrap="wrap"
           useFlexGap
           // A button that doesn't fit moves to the next line whole, rather than every
-          // button squeezing and wrapping its label (four buttons overflow the drawer)
+          // button squeezing and wrapping its label (four buttons overflow the drawer).
+          // flexWrap goes in sx: MUI 9 drops it as a Stack prop.
           sx={{
             mt: 1,
+            flexWrap: "wrap",
             "& .MuiButton-root": { whiteSpace: "nowrap", flexShrink: 0 },
           }}
         >
@@ -705,7 +943,8 @@ const FindingCard = ({
               <I18n en="Preview fix" fr="Voir la correction" />
             </Button>
           )}
-          {tab !== "other" && (
+          {/* A Collection card's preview already shows the link: Preview fix only */}
+          {tab !== "other" && !collection && (
             <Button
               size="small"
               variant={!decided && fixable ? "text" : "outlined"}
@@ -763,7 +1002,7 @@ const ReviewFindings = ({
   open,
   onOpenChange,
 }) => {
-  const { reviewRecord } = useContext(UserContext);
+  const { reviewRecord, notifyCollectionCustodian } = useContext(UserContext);
   const { region, userID, recordID, language } = useParams();
   const wide = useMediaQuery(useTheme().breakpoints.up("md"));
   const [loading, setLoading] = useState(false);
@@ -804,12 +1043,24 @@ const ReviewFindings = ({
       f={{ ...f, note: statuses[f.id]?.note }}
       status={statuses[f.id]?.status}
       pending={pendingApplied.includes(f.id)}
+      notifications={qa.notifications?.[f.id]}
       onGoToTab={(tab, key) => {
         onGoToTab?.(tab, key);
         if (!wide) onOpenChange(false); // the drawer covers the form on small screens
       }}
       onPreview={() => setPreview(f)}
       onSetStatus={(s) => setStatus(f.id, s)}
+      onNotify={
+        notifyCollectionCustodian &&
+        ((extra) =>
+          notifyCollectionCustodian({
+            region,
+            userID,
+            recordID,
+            findingId: f.id,
+            ...extra,
+          }))
+      }
     />
   );
 

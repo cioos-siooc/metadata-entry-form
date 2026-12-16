@@ -161,6 +161,11 @@ class UserProviderClass extends FormClassTemplate {
     const reviewRecord = httpsCallable(functions, "review_record", {
       timeout: 540000,
     });
+    // Emails a Needs-approval Collection's custodian about a dataset's link (collectionNotify.js)
+    const notifyCollectionCustodian = httpsCallable(
+      functions,
+      "notifyCollectionCustodian",
+    );
     // Progress is read from {region}/qaRuns, so callers needn't await the whole run.
     const reviewRegion = httpsCallable(functions, "review_region", {
       timeout: 3600000,
@@ -190,6 +195,7 @@ class UserProviderClass extends FormClassTemplate {
           transferRecord,
           reviewRecord,
           reviewRegion,
+          notifyCollectionCustodian,
         }}
       >
         {children}

@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 import ReviewFindings, {
@@ -364,7 +364,12 @@ const links = [
   },
 ];
 
-const renderCollection = (finding, props = {}, statuses = {}) => {
+const renderCollection = (
+  finding,
+  props = {},
+  statuses = {},
+  { notifications, notify = vi.fn() } = {},
+) => {
   const rec = {
     created: "2026-10-06T00:00:00Z",
     associated_resources: links,
@@ -372,10 +377,13 @@ const renderCollection = (finding, props = {}, statuses = {}) => {
       generated: "2026-10-07T00:00:00Z",
       findings: { 0: finding },
       statuses,
+      notifications,
     },
   };
   render(
-    <UserContext.Provider value={{ reviewRecord: vi.fn() }}>
+    <UserContext.Provider
+      value={{ reviewRecord: vi.fn(), notifyCollectionCustodian: notify }}
+    >
       <ReviewFindings
         record={rec}
         unsaved={false}
@@ -483,14 +491,9 @@ describe("<ReviewFindings /> Collection findings", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
-  it("leads with Preview fix for open and closed; closed can't be rejected", () => {
+  it("leads with Preview fix, with no Go to field", () => {
     renderCollection(collectionFinding("x", "open"));
-    expect(buttonNames()).toEqual([
-      "Preview fix",
-      "Go to field",
-      "Ignore",
-      "Reject",
-    ]);
+    expect(buttonNames()).toEqual(["Preview fix", "Ignore", "Reject"]);
     expect(
       screen.getByRole("button", { name: /preview fix/i }).className,
     ).toMatch(/contained/);
@@ -498,7 +501,7 @@ describe("<ReviewFindings /> Collection findings", () => {
 
   it("hides Reject on a closed Collection", () => {
     renderCollection(collectionFinding("x", "closed"));
-    expect(buttonNames()).toEqual(["Preview fix", "Go to field", "Ignore"]);
+    expect(buttonNames()).toEqual(["Preview fix", "Ignore"]);
   });
 
   it("styles Preview fix the same whatever the policy", () => {
@@ -506,10 +509,7 @@ describe("<ReviewFindings /> Collection findings", () => {
     expect(
       screen.getByRole("button", { name: /preview fix/i }).className,
     ).toMatch(/contained/);
-    expect(
-      screen.getByRole("button", { name: /go to field/i }).className,
-    ).toMatch(/MuiButton-text/);
-    expect(buttonNames()).toContain("Reject");
+    expect(buttonNames()).toEqual(["Preview fix", "Ignore", "Reject"]);
   });
 
   it("says when the linked Collection isn't in the form", () => {
@@ -540,6 +540,18 @@ describe("<ReviewFindings /> Collection findings", () => {
     expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
   });
 
+  it("has no Go to field once decided either", () => {
+    renderCollection(
+      collectionFinding("x", "open"),
+      {},
+      {
+        x: { status: "rejected" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+    expect(buttonNames()).toEqual(["Restore"]);
+  });
+
   it("still offers Restore on a rejected Collection finding", () => {
     renderCollection(
       collectionFinding("x", "open"),
@@ -548,5 +560,186 @@ describe("<ReviewFindings /> Collection findings", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
     expect(screen.getByRole("button", { name: /restore/i })).toBeTruthy();
+  });
+});
+
+describe("Notify custodian", () => {
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+  const notifyButton = () =>
+    screen.queryByRole("button", { name: /notify (custodian|again)/i });
+  const sendButton = () => screen.getByRole("button", { name: /send email/i });
+  const emailWindow = () =>
+    screen.queryByRole("dialog", { name: /email the collection's custodian/i });
+  const EMAIL = {
+    to: { 0: "c@org.ca", 1: "o@org.ca" },
+    replyTo: "rev@cioos.ca",
+    subject: "May this dataset join your Collection?",
+    html: "<p>A dataset asks to join your Collection</p>",
+  };
+  // The callable: a preview resolves with the email, a send with `sent`
+  const callable = (sent = Promise.resolve({ data: { to: ["c@org.ca"] } })) =>
+    vi.fn(({ preview }) => (preview ? Promise.resolve({ data: EMAIL }) : sent));
+  const LOCATION = {
+    region: "pacific",
+    userID: "u1",
+    recordID: "r1",
+    findingId: "x",
+  };
+
+  it("is offered only on undecided Needs-approval cards", () => {
+    renderCollection(collectionFinding("x", "byRequest"));
+    expect(notifyButton().textContent).toBe("Notify custodian");
+  });
+
+  it.each(["open", "closed", "unknown"])("is not offered on %s cards", (p) => {
+    renderCollection(collectionFinding("x", p));
+    expect(notifyButton()).toBeNull();
+  });
+
+  it("is not offered once the finding is decided", () => {
+    renderCollection(
+      collectionFinding("x", "byRequest"),
+      {},
+      {
+        x: { status: "rejected" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+    expect(notifyButton()).toBeNull();
+  });
+
+  it("leaves the decision buttons on their own row", () => {
+    renderCollection(collectionFinding("x", "byRequest"));
+    const row = screen.getByRole("button", {
+      name: /preview fix/i,
+    }).parentElement;
+    expect(row.contains(notifyButton())).toBe(false);
+    // MUI 9 ignores flexWrap as a Stack prop, which let the row run off the drawer
+    expect(getComputedStyle(row).flexWrap).toBe("wrap");
+  });
+
+  it("shows the server's preview of the email, without sending it", async () => {
+    const notify = callable();
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    expect(notify).toHaveBeenCalledWith({ ...LOCATION, preview: true });
+    const dialog = await screen.findByRole("dialog", {
+      name: /email the collection's custodian/i,
+    });
+    expect(dialog.textContent).toContain("c@org.ca, o@org.ca");
+    expect(dialog.textContent).toContain("rev@cioos.ca");
+    expect(dialog.textContent).toContain("May this dataset join");
+    expect(screen.getByTitle("Email preview").getAttribute("srcdoc")).toBe(
+      EMAIL.html,
+    );
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends only on Send, then closes", async () => {
+    const notify = callable();
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    fireEvent.click(sendButton());
+    expect(notify).toHaveBeenLastCalledWith(LOCATION);
+    await waitFor(() => expect(emailWindow()).toBeNull());
+  });
+
+  it("sends nothing on Cancel", async () => {
+    const notify = callable();
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await waitFor(() => expect(emailWindow()).toBeNull());
+    expect(notify).toHaveBeenCalledTimes(1); // the preview only
+  });
+
+  it("disables Send while sending, and shows a failed send in the window", async () => {
+    let fail;
+    const notify = callable(new Promise((_, reject) => (fail = reject)));
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    fireEvent.click(sendButton());
+    expect(sendButton().disabled).toBe(true);
+    fail({ code: "functions/unavailable" });
+    expect(await screen.findByText(/couldn't be sent/i)).toBeTruthy();
+    expect(emailWindow()).toBeTruthy();
+  });
+
+  it("says the preview couldn't load, not that an email failed", async () => {
+    const notify = vi.fn().mockRejectedValue({ code: "functions/internal" });
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    expect(await screen.findByText(/couldn't be loaded/i)).toBeTruthy();
+    expect(screen.queryByText(/couldn't be sent/i)).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it("says when nobody can be emailed, with nothing to send", async () => {
+    const notify = vi
+      .fn()
+      .mockRejectedValue({ code: "functions/failed-precondition" });
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    expect(await screen.findByText(/no email address/i)).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it("keeps the send history in the window, not on the card", async () => {
+    const notifications = {
+      x: {
+        a: { by: "old@cioos.ca", at: hoursAgo(50), to: ["c@org.ca"] },
+        b: {
+          by: "rev@cioos.ca",
+          at: hoursAgo(30),
+          to: { 0: "c@org.ca", 1: "o@org.ca" },
+        },
+      },
+    };
+    renderCollection(
+      collectionFinding("x", "byRequest"),
+      {},
+      {},
+      {
+        notifications,
+        notify: callable(),
+      },
+    );
+    expect(screen.queryByText(/emailed/i)).toBeNull();
+    expect(screen.queryByText(/rev@cioos\.ca/)).toBeNull();
+    expect(notifyButton().textContent).toBe("Notify again");
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    expect(
+      screen.getByRole("heading", {
+        name: "The reviewer has reached out to the custodians. Email history:",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText(/old@cioos\.ca/)).toBeTruthy();
+    expect(
+      screen.getByText(/by rev@cioos\.ca \(to c@org\.ca, o@org\.ca\)/),
+    ).toBeTruthy();
+    expect(sendButton().disabled).toBe(false); // over 24 hours ago
+  });
+
+  it("lets the email be read but not sent within 24 hours", async () => {
+    const notifications = {
+      x: { a: { by: "rev@cioos.ca", at: hoursAgo(2), to: ["c@org.ca"] } },
+    };
+    renderCollection(
+      collectionFinding("x", "byRequest"),
+      {},
+      {},
+      {
+        notifications,
+        notify: callable(),
+      },
+    );
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    expect(sendButton().disabled).toBe(true);
+    expect(screen.getByText(/you can send again after/i)).toBeTruthy();
   });
 });

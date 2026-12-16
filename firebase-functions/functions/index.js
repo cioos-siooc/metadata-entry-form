@@ -28,6 +28,7 @@ const {
   claimInvites,
   transferRecord,
 } = require("./sharing");
+const { notifyCollectionCustodian } = require("./collectionNotify");
 
 admin.initializeApp();
 
@@ -55,3 +56,4 @@ exports.shareRecord = shareRecord;
 exports.unshareRecord = unshareRecord;
 exports.claimInvites = claimInvites;
 exports.transferRecord = transferRecord;
+exports.notifyCollectionCustodian = notifyCollectionCustodian;

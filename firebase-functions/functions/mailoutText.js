@@ -268,6 +268,132 @@ attendra sous « Partagé avec moi ».</p>
   };
 }
 
+// Record text is user-written; this email goes outside the form, so escape it
+const escapeHtml = (value) =>
+  String(value || "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+
+const ABSTRACT_MAX = 1000;
+const RESOURCES_MAX = 5;
+
+// Inline styles: email apps drop <style> blocks
+const BODY_STYLE =
+  "font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222; margin: 24px 0";
+const CELL =
+  "padding: 8px 0; border-top: 1px solid #e5e5e5; vertical-align: top";
+const LABEL_STYLE = `${CELL}; width: 130px; padding-right: 16px; text-align: left; font-weight: bold; white-space: nowrap`;
+const NOTE_STYLE = "color: #555; font-size: 13px; word-break: break-all";
+
+// RTDB returns arrays as objects keyed by index
+const asList = (value) =>
+  Array.isArray(value) ? value : Object.values(value || {});
+
+// A bilingual field in `lang`, else the other language
+const inLanguage = (field, lang) => {
+  if (!field || typeof field !== "object") return field || "";
+  return field[lang] || field[lang === "en" ? "fr" : "en"] || "";
+};
+
+const shortened = (text) =>
+  text.length > ABSTRACT_MAX ? `${text.slice(0, ABSTRACT_MAX)}…` : text;
+
+// Each resource with a URL: its name as a link (web addresses only; anything else stays
+// text, so a `javascript:` URL can't be clicked) and the URL under it, at most
+// RESOURCES_MAX, then "and N more"
+function resourceList(distribution, lang) {
+  const resources = asList(distribution).filter(
+    (r) => r && String(r.url || "").trim(),
+  );
+  if (!resources.length) return lang === "fr" ? "Aucune" : "None listed";
+  const items = resources.slice(0, RESOURCES_MAX).map((r) => {
+    const url = escapeHtml(String(r.url).trim());
+    const name = escapeHtml(inLanguage(r.name, lang)) || url;
+    const label = /^https?:\/\//i.test(url)
+      ? `<a href="${url}">${name}</a>`
+      : name;
+    return `<li style="margin-bottom: 6px">${label}<br><span style="${NOTE_STYLE}">${url}</span></li>`;
+  });
+  const more = resources.length - RESOURCES_MAX;
+  if (more > 0) {
+    const text = lang === "fr" ? `et ${more} autres` : `and ${more} more`;
+    items.push(`<li style="color: #555">${text}</li>`);
+  }
+  return `<ul style="margin: 0; padding-left: 18px">${items.join("")}</ul>`;
+}
+
+// Sent by a reviewer to a Needs-approval Collection's custodians, asking whether a dataset
+// may join the Collection. Replies go to the reviewer (replyTo), not to the notifications inbox.
+// Self-contained: custodians usually can't open the form, and the dataset may not be in the
+// catalogue yet, so it carries the abstract and the resources' own links instead.
+function mailOptionsCollectionCustodian({
+  to,
+  reviewerEmail,
+  record,
+  collectionTitle,
+  region,
+}) {
+  const collection = escapeHtml(collectionTitle);
+  const id = escapeHtml(record.datasetIdentifier || record.identifier);
+  // One table, labels in a fixed column, rows top-aligned: lines up in any email app
+  const field = (label, value) => `
+    <tr>
+      <th style="${LABEL_STYLE}">${label}</th>
+      <td style="${CELL}">${value}</td>
+    </tr>`;
+  const section = (lang) => {
+    const fr = lang === "fr";
+    const regionName = escapeHtml((regionNames[region] || {})[lang] || region);
+    const title = escapeHtml(inLanguage(record.title, lang));
+    const abstract = escapeHtml(shortened(inLanguage(record.abstract, lang)));
+    const heading = fr
+      ? "Un jeu de données demande à rejoindre votre collection"
+      : "A dataset asks to join your Collection";
+    const intro = fr
+      ? `Un jeu de données du catalogue de données du SIOOC souhaite rejoindre <b>${collection}</b>, une collection dont vous êtes l'un des dépositaires. Cette collection n'accepte de nouveaux jeux de données qu'avec votre approbation. Veuillez examiner le jeu de données ci-dessous.`
+      : `A dataset in the CIOOS data catalogue wants to join <b>${collection}</b>, a Collection that lists you as one of its custodians. This Collection only accepts new datasets with your approval. Please review the dataset below.`;
+    // Replies reach the reviewer through Reply-To, so the thread stays in one place
+    const closing = fr
+      ? `Veuillez répondre à ce courriel pour nous indiquer si ce jeu de données peut être ajouté à la collection, ou pour toute question à ce sujet.`
+      : `Please reply to this email to let us know whether this dataset may be added to the Collection, or with any questions about it.`;
+    const rows = [
+      field(fr ? "Région du SIOOC" : "CIOOS region", regionName),
+      field(fr ? "Titre (FR)" : "Title (EN)", title),
+      field(fr ? "Identifiant" : "Identifier", id),
+      field(
+        fr ? "Résumé" : "Abstract",
+        `<span style="white-space: pre-line">${abstract || (fr ? "Aucun" : "None")}</span>`,
+      ),
+      field(
+        fr ? "Ressources" : "Resources",
+        resourceList(record.distribution, lang),
+      ),
+    ];
+    return `
+<div style="${BODY_STYLE}">
+  <p style="margin: 0 0 8px; font-size: 17px; font-weight: bold">${heading}</p>
+  <p style="margin: 0 0 16px">${intro}</p>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse: collapse; width: 100%">${rows.join("")}
+  </table>
+  <p style="margin: 16px 0 0">${closing}</p>
+</div>`;
+  };
+
+  return {
+    from: "CIOOS Metadata Notifications <cioos.metadata.notifications@gmail.com>",
+    to,
+    replyTo: reviewerEmail,
+    subject: `May this dataset join your Collection "${collectionTitle}"? / Ce jeu de données peut-il rejoindre votre collection?`,
+    html: `${section("en")}
+<hr>
+${section("fr")}`,
+  };
+}
+
 module.exports = {
   FORM_URL,
   regionNames,
@@ -276,4 +402,5 @@ module.exports = {
   mailOptionsAuthorSubmissionConfirmation,
   mailOptionsRecordShared,
   mailOptionsShareInvitation,
+  mailOptionsCollectionCustodian,
 };
