@@ -1,0 +1,54 @@
+{
+  "Atmosphere": {
+    "en": "Atmosphere",
+    "fr": "Atmosphère"
+  },
+  "Land": {
+    "en": "Land",
+    "fr": "Terre"
+  },
+  "Ocean": {
+    "en": "Ocean",
+    "fr": "Océan"
+  },
+  "Surface": {
+    "en": "Surface",
+    "fr": "Surface"
+  },
+  "Upper-air": {
+    "en": "Upper-air",
+    "fr": "Altitude"
+  },
+  "Atmospheric composition": {
+    "en": "Atmospheric composition",
+    "fr": "Composition atmosphérique"
+  },
+  "Hydrosphere": {
+    "en": "Hydrosphere",
+    "fr": "Hydrosphère"
+  },
+  "Cryosphere": {
+    "en": "Cryosphere",
+    "fr": "Cryosphère"
+  },
+  "Biosphere": {
+    "en": "Biosphere",
+    "fr": "Biosphère"
+  },
+  "Anthroposphere": {
+    "en": "Anthroposphere",
+    "fr": "Anthroposphère"
+  },
+  "Physical": {
+    "en": "Physical",
+    "fr": "Physique"
+  },
+  "Biogeochemical": {
+    "en": "Biogeochemical",
+    "fr": "Biogéochimie"
+  },
+  "Biological/Ecosystems": {
+    "en": "Biological/Ecosystems",
+    "fr": "Biologie et écosystèmes"
+  }
+}
