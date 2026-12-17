@@ -1,0 +1,33 @@
+{
+  "oceanSurfaceHeatFlux": { "exactMatch": ["oceanSurfaceHeatFlux"] },
+  "seaIce": { "exactMatch": ["seaIce"] },
+  "seaLevel": { "closeMatch": ["seaSurfaceHeight"] },
+  "seaState": { "exactMatch": ["seaState"] },
+  "surfaceCurrents": { "exactMatch": ["surfaceCurrents"] },
+  "seaSurfaceSalinity": { "exactMatch": ["seaSurfaceSalinity"] },
+  "surfaceStress": { "closeMatch": ["oceanSurfaceStress"] },
+  "seaSurfaceTemperature": { "exactMatch": ["seaSurfaceTemperature"] },
+  "subsurfaceCurrents": { "exactMatch": ["subSurfaceCurrents"] },
+  "subsurfaceSalinity": { "exactMatch": ["subSurfaceSalinity"] },
+  "subsurfaceTemperature": { "exactMatch": ["subSurfaceTemperature"] },
+  "inorganicCarbon": { "exactMatch": ["inorganicCarbon"] },
+  "nitrousOxide": { "exactMatch": ["nitrousOxide"] },
+  "nutrients": { "exactMatch": ["nutrients"] },
+  "oceanColour": { "exactMatch": ["oceanColour"] },
+  "oxygen": { "exactMatch": ["oxygen"] },
+  "transientTracers": { "exactMatch": ["transientTracers"] },
+  "marineHabitatProperties": {
+    "narrowMatch": [
+      "hardCoralCoverAndComposition",
+      "seagrassCoverAndComposition",
+      "macroalgalCanopyCoverAndComposition",
+      "mangroveCoverAndComposition"
+    ]
+  },
+  "plankton": {
+    "narrowMatch": [
+      "phytoplanktonBiomassAndDiversity",
+      "zooplanktonBiomassAndDiversity"
+    ]
+  }
+}
