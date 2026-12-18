@@ -19,6 +19,14 @@ export const isListedEmail = (list, email) =>
     .map((e) => e.trim().toLowerCase())
     .includes(email.toLowerCase());
 
+// The email the sign-in provider vouches for. ORCID's OIDC sends no email claim, so an
+// ORCID-only account has none; an account linked to Google or Microsoft may carry it
+// only in providerData.
+export const providerEmail = (userAuth) =>
+  userAuth?.email ||
+  userAuth?.providerData?.find((p) => p?.email)?.email ||
+  null;
+
 class UserProviderClass extends FormClassTemplate {
   constructor(props) {
     super(props);
@@ -33,8 +41,22 @@ class UserProviderClass extends FormClassTemplate {
       dataciteApiDomain: "production",
       doiSuffixModes: ["default"],
       doiStatusManagement: "datacite",
+      // Email shown as the author's and used for notifications: the provider's, or
+      // one the user typed in when the provider gave none (see ContactEmailDialog).
+      contactEmail: null,
+      needsContactEmail: false,
     };
   }
+
+  saveContactEmail = (email) => {
+    const { region } = this.props;
+    const { user } = this.state;
+    if (!user) return Promise.reject(new Error("Not signed in"));
+    return update(
+      ref(getDatabase(firebase), `${region}/users/${user.uid}/userinfo`),
+      { email },
+    );
+  };
 
   componentDidMount = () => {
     const { region } = this.props;
@@ -60,10 +82,25 @@ class UserProviderClass extends FormClassTemplate {
         });
 
         const database = getDatabase(firebase);
-        update(ref(database, `${region}/users/${uid}/userinfo`), {
-          displayName,
-          email,
+        const userinfoRef = ref(database, `${region}/users/${uid}/userinfo`);
+
+        // Only write what the provider gave us: a null here would delete an email
+        // the user entered themselves, or a name from an earlier sign-in.
+        const authEmail = providerEmail(userAuth);
+        const userinfoUpdate = {};
+        if (displayName) userinfoUpdate.displayName = displayName;
+        if (authEmail) userinfoUpdate.email = authEmail;
+        if (Object.keys(userinfoUpdate).length)
+          update(userinfoRef, userinfoUpdate);
+
+        onValue(userinfoRef, (snapshot) => {
+          const storedEmail = snapshot.val()?.email;
+          this.setState({
+            contactEmail: storedEmail || authEmail,
+            needsContactEmail: !storedEmail && !authEmail,
+          });
         });
+        this.listenerRefs.push(userinfoRef);
 
         const permissionsRef = ref(database, `admin/${region}/permissions`);
         const dataciteCredentialsRef = ref(
@@ -118,6 +155,8 @@ class UserProviderClass extends FormClassTemplate {
         this.setState({
           loggedIn: false,
           authIsLoading: false,
+          contactEmail: null,
+          needsContactEmail: false,
         });
       }
       this.setState({ user: userAuth, authIsLoading: false });
@@ -190,6 +229,7 @@ class UserProviderClass extends FormClassTemplate {
           transferRecord,
           reviewRecord,
           reviewRegion,
+          saveContactEmail: this.saveContactEmail,
         }}
       >
         {children}

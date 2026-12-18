@@ -61,3 +61,25 @@ test("mail failures are logged as errors, not thrown", async () => {
   await expect(submit()).resolves.toBeUndefined();
   expect(functions.logger.error).toHaveBeenCalled();
 });
+
+test("author with no email still notifies reviewers but gets no confirmation", async () => {
+  mockDb["/admin/pacific/permissions/reviewers"] = "a@x.ca";
+  mockDb["/pacific/users/u1/userinfo"] = { displayName: "ORCID User" };
+  try {
+    await expect(submit()).resolves.toBeUndefined();
+    expect(transporter.sendMail.mock.calls).toEqual([["reviewer-mail"]]);
+  } finally {
+    mockDb["/pacific/users/u1/userinfo"] = { email: "author@example.com" };
+  }
+});
+
+test("missing userinfo does not crash", async () => {
+  mockDb["/admin/pacific/permissions/reviewers"] = "a@x.ca";
+  mockDb["/pacific/users/u1/userinfo"] = null;
+  try {
+    await expect(submit()).resolves.toBeUndefined();
+    expect(transporter.sendMail.mock.calls).toEqual([["reviewer-mail"]]);
+  } finally {
+    mockDb["/pacific/users/u1/userinfo"] = { email: "author@example.com" };
+  }
+});
