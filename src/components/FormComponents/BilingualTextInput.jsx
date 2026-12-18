@@ -219,6 +219,7 @@ const BilingualTextInput = ({
                     <Checkbox
                       checked={translateChecked}
                       onChange={(e) => handleTranslateCheckEvent(e)}
+                      disabled={disabled}
                       color="primary"
                     />
                   }
