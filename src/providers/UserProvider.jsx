@@ -165,6 +165,15 @@ class UserProviderClass extends FormClassTemplate {
     const reviewRegion = httpsCallable(functions, "review_region", {
       timeout: 3600000,
     });
+    // Organization list: decisions are committed to cioos-commons, then mirrored.
+    const reviewOrganization = httpsCallable(functions, "reviewOrganization");
+    const decideOrganizationRequest = httpsCallable(
+      functions,
+      "decideOrganizationRequest",
+    );
+    const syncOrganizations = httpsCallable(functions, "syncOrganizations", {
+      timeout: 300000,
+    });
 
     return (
       <UserContext.Provider
@@ -190,6 +199,9 @@ class UserProviderClass extends FormClassTemplate {
           transferRecord,
           reviewRecord,
           reviewRegion,
+          reviewOrganization,
+          decideOrganizationRequest,
+          syncOrganizations,
         }}
       >
         {children}

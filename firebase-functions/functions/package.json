@@ -14,6 +14,8 @@
   },
   "main": "index.js",
   "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "axios": "^1.21.1",
     "cohere-ai": "^8.3.1",
     "firebase": "^13.2.0",

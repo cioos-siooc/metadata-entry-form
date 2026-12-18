@@ -28,6 +28,13 @@ const {
   claimInvites,
   transferRecord,
 } = require("./sharing");
+const {
+  syncOrganizations,
+  syncOrganizationsDaily,
+  syncOrganizationReviewers,
+  reviewOrganization,
+  decideOrganizationRequest,
+} = require("./organizations");
 
 admin.initializeApp();
 
@@ -55,3 +62,8 @@ exports.shareRecord = shareRecord;
 exports.unshareRecord = unshareRecord;
 exports.claimInvites = claimInvites;
 exports.transferRecord = transferRecord;
+exports.syncOrganizations = syncOrganizations;
+exports.syncOrganizationsDaily = syncOrganizationsDaily;
+exports.syncOrganizationReviewers = syncOrganizationReviewers;
+exports.reviewOrganization = reviewOrganization;
+exports.decideOrganizationRequest = decideOrganizationRequest;

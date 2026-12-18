@@ -28,6 +28,7 @@ class EditContactClass extends FormClassTemplate {
       orgURL: "",
       orgAdress: "",
       orgCity: "",
+      orgProvince: "",
       orgCountry: "",
       // ind = individual
       indOrcid: "",
@@ -66,20 +67,8 @@ class EditContactClass extends FormClassTemplate {
     this.setState({ [key]: "" });
   }
 
-  updateOrgFromRor(language) {
-    return (payload) => {
-      this.setState({
-        orgRor: payload.id,
-        orgName: payload.names.find((n) => n.lang === language)?.value || "",
-        orgURL: payload.links.find((l) => l.type === "website")?.value || "",
-        orgCity:
-          payload.locations.find((g) => g.geonames_details.name)
-            ?.geonames_details.name || "",
-        orgCountry:
-          payload.locations.find((g) => g.geonames_details.country_name)
-            ?.geonames_details.country_name || "",
-      });
-    };
+  updateContactFields(patch) {
+    this.setState(patch);
   }
 
   updateIndFromOrcid() {
@@ -125,7 +114,7 @@ class EditContactClass extends FormClassTemplate {
             value={this.state}
             handleClear={(key) => this.handleClear(key)}
             updateContactEvent={(key) => this.handleChange(key)}
-            updateContactRor={this.updateOrgFromRor(language)}
+            updateContactFields={(patch) => this.updateContactFields(patch)}
             updateContactOrcid={this.updateIndFromOrcid()}
             language={language}
           />

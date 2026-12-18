@@ -26,6 +26,9 @@ import {
 import { preparePublishPayload } from "../../utils/publishUtils";
 import performUpdateDraftDoi, { isManagedDoi } from "../../utils/doiUpdate";
 import RecordList, { reviewerConfig } from "../RecordList";
+import { useOrganizationsIndex } from "../../utils/firebaseOrganizationFunctions";
+import { organizationsBlockingPublication } from "../../utils/organizationUtils";
+import PublicationBlocked from "../FormComponents/PublicationBlocked";
 import { markFormNavigation } from "../RecordList/hooks";
 
 const Reviewer = () => {
@@ -40,6 +43,7 @@ const Reviewer = () => {
 
   // Records state
   const [records, setRecords] = useState([]);
+  const organizationsIndex = useOrganizationsIndex();
   const [loading, setLoading] = useState(true);
   const listenerRefs = useRef([]);
   const unsubscribeRef = useRef(null);
@@ -66,6 +70,7 @@ const Reviewer = () => {
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [toastSeverity, setToastSeverity] = useState("info");
+  const [toastAutoHide, setToastAutoHide] = useState(6000);
 
   // Load records on mount
   useEffect(() => {
@@ -110,13 +115,20 @@ const Reviewer = () => {
   }, [region]);
 
   // Helper functions
-  const showToast = useCallback((message, severity = "info") => {
-    setToastMessage(message);
-    setToastSeverity(severity);
-    setToastOpen(true);
-  }, []);
+  // `autoHide` null keeps the toast open until closed (for messages to act on).
+  const showToast = useCallback(
+    (message, severity = "info", autoHide = 6000) => {
+      setToastMessage(message);
+      setToastSeverity(severity);
+      setToastAutoHide(autoHide);
+      setToastOpen(true);
+    },
+    [],
+  );
 
-  const closeToast = useCallback(() => {
+  // A click elsewhere on the page must not dismiss a message left open to act on.
+  const closeToast = useCallback((event, reason) => {
+    if (reason === "clickaway") return;
     setToastOpen(false);
   }, []);
 
@@ -243,14 +255,26 @@ const Reviewer = () => {
         // Draft -> Submitted
         toggleModal(setSubmitModalOpen, true, recordID, userID);
       } else if (newStatus === "published") {
-        // Submitted -> Published
+        // Submitted -> Published, once every contact's organization is approved
+        const blocking = organizationsBlockingPublication(
+          record,
+          organizationsIndex || {},
+        );
+        if (blocking.length) {
+          showToast(
+            <PublicationBlocked blocking={blocking} language={language} />,
+            "warning",
+            null,
+          );
+          return;
+        }
         toggleModal(setPublishModalOpen, true, recordID, userID);
       } else if (newStatus === "" && record?.status === "submitted") {
         // Submitted -> Draft (unsubmit)
         toggleModal(setUnSubmitModalOpen, true, recordID, userID);
       }
     },
-    [records, toggleModal],
+    [records, toggleModal, organizationsIndex, showToast, language],
   );
 
   // Publishing is when reviewed metadata reaches DataCite: the form cannot
@@ -453,7 +477,7 @@ const Reviewer = () => {
       {/* Toast */}
       <Snackbar
         open={toastOpen}
-        autoHideDuration={6000}
+        autoHideDuration={toastAutoHide}
         onClose={closeToast}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       >
