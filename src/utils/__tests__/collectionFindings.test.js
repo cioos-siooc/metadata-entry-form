@@ -25,57 +25,25 @@ const record = ({ links = [], findings = [], statuses = {} } = {}) => ({
 });
 
 describe("collectionLinksToDecide", () => {
-  it("finds nothing on a record without Collection links", () => {
-    expect(collectionLinksToDecide(record())).toEqual({
-      undecided: 0,
-      unreviewed: 0,
-    });
-    expect(collectionLinksToDecide({})).toEqual({
-      undecided: 0,
-      unreviewed: 0,
-    });
-  });
-
-  it("counts findings with no decision, or only deferred", () => {
+  // A finding's link needs a decision until it is kept (rejected) or gone from the record
+  it.each([
+    ["no decision", undefined, [link(CLOSED)], 1],
+    ["deferred", "deferred", [link(CLOSED)], 1],
+    ["rejected (kept)", "rejected", [link(CLOSED)], 0],
+    ["applied but not saved", "applied", [link(CLOSED)], 1],
+    ["applied and saved", "applied", [], 0],
+    ["removed by hand", undefined, [], 0],
+  ])("%s: %i undecided", (_, status, links, undecided) => {
     const r = record({
-      links: [link(OPEN), link(CLOSED)],
-      findings: [finding("a", OPEN), finding("b", CLOSED)],
-      statuses: { b: { status: "deferred" } },
-    });
-    expect(collectionLinksToDecide(r).undecided).toBe(2);
-  });
-
-  it("doesn't count rejected (kept) links", () => {
-    const r = record({
-      links: [link(OPEN)],
-      findings: [finding("a", OPEN)],
-      statuses: { a: { status: "rejected" } },
-    });
-    expect(collectionLinksToDecide(r).undecided).toBe(0);
-  });
-
-  it("counts an applied finding whose link is still on the record (not saved)", () => {
-    const r = record({
-      links: [link(CLOSED)],
+      links,
       findings: [finding("a", CLOSED)],
-      statuses: { a: { status: "applied" } },
+      statuses: status ? { a: { status } } : {},
     });
-    expect(collectionLinksToDecide(r).undecided).toBe(1);
+    expect(collectionLinksToDecide(r)).toEqual({ undecided, unreviewed: 0 });
   });
 
-  it("doesn't count a finding whose link is already gone", () => {
-    const r = record({
-      links: [],
-      findings: [finding("a", CLOSED)],
-      statuses: { a: { status: "applied" } },
-    });
-    expect(collectionLinksToDecide(r).undecided).toBe(0);
-    const removedByHand = record({ findings: [finding("a", CLOSED)] });
-    expect(collectionLinksToDecide(removedByHand).undecided).toBe(0);
-  });
-
-  it("counts Collection links added after the review as unreviewed", () => {
-    const r = record({
+  it("counts Collection links no finding covers as unreviewed", () => {
+    const addedLater = record({
       links: [
         link(OPEN),
         link(CLOSED),
@@ -84,12 +52,19 @@ describe("collectionLinksToDecide", () => {
       findings: [finding("a", OPEN)],
       statuses: { a: { status: "rejected" } },
     });
-    expect(collectionLinksToDecide(r)).toEqual({ undecided: 0, unreviewed: 1 });
-  });
-
-  it("counts every link of a never-reviewed record as unreviewed", () => {
-    const r = { associated_resources: [link(OPEN), link(CLOSED)] };
-    expect(collectionLinksToDecide(r)).toEqual({ undecided: 0, unreviewed: 2 });
+    expect(collectionLinksToDecide(addedLater)).toEqual({
+      undecided: 0,
+      unreviewed: 1,
+    });
+    const neverReviewed = { associated_resources: [link(OPEN), link(CLOSED)] };
+    expect(collectionLinksToDecide(neverReviewed)).toEqual({
+      undecided: 0,
+      unreviewed: 2,
+    });
+    expect(collectionLinksToDecide({})).toEqual({
+      undecided: 0,
+      unreviewed: 0,
+    });
   });
 
   it("ignores other findings and reads RTDB objects keyed by index", () => {
@@ -107,13 +82,10 @@ describe("collectionLinksToDecide", () => {
 });
 
 describe("collectionPublishBlock", () => {
-  it("is empty when nothing needs a decision", () => {
+  it("is empty when nothing needs a decision, else names both counts in either language", () => {
     expect(collectionPublishBlock({ undecided: 0, unreviewed: 0 }, "en")).toBe(
       "",
     );
-  });
-
-  it("names both counts, in either language", () => {
     expect(collectionPublishBlock({ undecided: 2, unreviewed: 1 }, "en")).toBe(
       "Can't publish yet: 2 Collection links need a decision, and 1 Collection link hasn't been reviewed. Run the review, then decide each Collection link.",
     );

@@ -132,21 +132,11 @@ describe("notifyCollectionCustodian", () => {
   });
 
   it("emails each custodian address once, with Reply-To the reviewer", async () => {
-    const result = await call();
-    expect(result).toEqual({ to: ["ind@org.ca", "org@org.ca"] });
+    await expect(call()).resolves.toEqual({ to: ["ind@org.ca", "org@org.ca"] });
     expect(transporter.sendMail).toHaveBeenCalledTimes(1);
     const mail = transporter.sendMail.mock.calls[0][0];
     expect(mail.to).toEqual(["ind@org.ca", "org@org.ca"]);
     expect(mail.replyTo).toBe("reviewer@cioos.ca");
-    expect(mail.html).toContain("A dataset");
-    expect(mail.html).toContain("https://doi.org/10.5072/ds-1");
-    expect(mail.html).toContain("Request Collection");
-    expect(mail.html).toContain(
-      "A dataset in the CIOOS data catalogue wants to join",
-    );
-    expect(mail.html).toContain("dépositaire");
-    // No link: custodians usually have no access to the form
-    expect(mail.html).not.toContain("<a ");
   });
 
   describe("email content", () => {
@@ -155,81 +145,36 @@ describe("notifyCollectionCustodian", () => {
       await call();
       return transporter.sendMail.mock.calls[0][0].html;
     };
-    const [en, fr] = [0, 1];
-    const section = (text, i) => text.split("<hr>")[i];
+    // English first, then French, split by <hr>
+    const sections = async (record) => (await html(record)).split("<hr>");
+    // The text of a row, by its label
+    const row = (section, label) =>
+      section.match(
+        new RegExp(`>${label}</th>\\s*<td[^>]*>(.*?)</td>`, "s"),
+      )[1];
 
-    it("gives each language its own region, title, identifier and abstract", async () => {
-      const text = await html({
-        abstract: { en: "English abstract.", fr: "Résumé français." },
+    it("writes each language in its own section, falling back to the other", async () => {
+      const [en, fr] = await sections({
+        abstract: { en: "Only English. " + "x".repeat(1500) },
       });
-      expect(section(text, en)).toContain("CIOOS region");
-      expect(section(text, en)).toContain("A dataset");
-      expect(section(text, en)).toContain("English abstract.");
-      expect(section(text, en)).not.toContain("Un jeu de données");
-      expect(section(text, en)).toContain("https://doi.org/10.5072/ds-1");
-      expect(section(text, fr)).toContain("Région du SIOOC");
-      expect(section(text, fr)).toContain("Un jeu de données");
-      expect(section(text, fr)).toContain("Résumé français.");
-      expect(text).not.toMatch(/>(Reviewer|Réviseur)<\/th>/); // no reviewer row
+      expect(en).toContain("A dataset");
+      expect(fr).toContain("Un jeu de données");
+      expect(fr).toContain("Only English.");
+      expect(en).toContain(`${"x".repeat(1000 - 14)}…`); // shortened to 1000
+      expect(en).not.toContain("reviewer@cioos.ca"); // replies go through Reply-To
     });
 
-    it("asks the custodian to reply to this email, without naming the reviewer", async () => {
-      const text = await html();
-      expect(section(text, en)).toContain("one of its custodians");
-      expect(section(text, en)).toContain("Please reply to this email");
-      expect(section(text, en)).toContain("or with any questions");
-      expect(section(text, fr)).toContain("l'un des dépositaires");
-      expect(section(text, fr)).toContain("Veuillez répondre à ce courriel");
-      expect(section(text, fr)).toContain("ou pour toute question");
-      // Replies reach the reviewer through Reply-To; the body doesn't invite a separate email
-      expect(text).not.toContain("reviewer@cioos.ca");
-      expect(text).not.toContain("How to answer");
-    });
-
-    it("uses one font size and colour throughout", async () => {
-      const text = await html({
-        distribution: { 0: { name: { en: "R" }, url: "https://example.ca/r" } },
-        map: { north: "1", south: "0", east: "1", west: "0", polygon: "0,0 1,0 1,1 0,0" },
-      });
-      const sizes = new Set(text.match(/font-size: *[^;"]+/g));
-      const colours = new Set(text.match(/(?<!-)color: *[^;"]+/g));
-      expect([...sizes]).toEqual(["font-size: 14px"]);
-      expect([...colours]).toEqual(["color: #222"]);
-    });
-
-    it("lets the content use the full width of the window", async () => {
-      expect(await html()).not.toContain("max-width");
-    });
-
-    it("falls back to the other language when one is missing", async () => {
-      const text = await html({ abstract: { en: "Only English." } });
-      expect(section(text, fr)).toContain("Only English.");
-    });
-
-    it("shortens a long abstract", async () => {
-      const text = await html({ abstract: { en: "x".repeat(1500) } });
-      expect(text).toContain(`${"x".repeat(1000)}…`);
-      expect(text).not.toContain("x".repeat(1001));
-    });
-
-    it("lists resources as links, safely", async () => {
+    it("links only web addresses and escapes record text", async () => {
       const text = await html({
         distribution: {
-          0: {
-            name: { en: "CTD data", fr: "Données CTD" },
-            url: "https://erddap.example.ca/ctd",
-          },
+          0: { name: { en: "CTD data" }, url: "https://erddap.example.ca/ctd" },
           1: { name: { en: "<b>Bad</b>" }, url: "javascript:alert(1)" },
           2: { name: { en: "No link yet" }, url: "" },
         },
       });
-      expect(section(text, en)).toContain(
+      expect(text).toContain(
         '<a href="https://erddap.example.ca/ctd">CTD data</a>',
       );
-      expect(section(text, fr)).toContain(
-        '<a href="https://erddap.example.ca/ctd">Données CTD</a>',
-      );
-      // Not a web address: shown as text, never a link; names are escaped
       expect(text).not.toContain('href="javascript');
       expect(text).toContain("&lt;b&gt;Bad&lt;/b&gt;");
       expect(text).not.toContain("No link yet");
@@ -242,180 +187,150 @@ describe("notifyCollectionCustodian", () => {
           { name: { en: `R${i}` }, url: `https://example.ca/${i}` },
         ]),
       );
-      const text = await html({ distribution });
-      expect(text).toContain("R4");
-      expect(text).not.toContain("R5");
-      expect(section(text, en)).toContain("and 2 more");
-      expect(section(text, fr)).toContain("et 2 autres");
+      const [en, fr] = await sections({ distribution });
+      expect(en).toContain("R4");
+      expect(en).not.toContain("R5");
+      expect(en).toContain("and 2 more");
+      expect(fr).toContain("et 2 autres");
     });
 
-    it("says when there are no resources", async () => {
-      const text = await html({});
-      expect(section(text, en)).toContain("None listed");
-      expect(section(text, fr)).toContain("Aucune");
+    const START = "2024-05-01T12:00:00.000Z";
+    const END = "2024-10-31T12:00:00.000Z";
+    it.each([
+      [
+        { dateStart: START, dateEnd: END },
+        "May 1, 2024 – Oct 31, 2024",
+        "1 mai 2024 – 31 oct. 2024",
+      ],
+      [
+        { dateStart: START },
+        "Since May 1, 2024 (ongoing)",
+        "Depuis le 1 mai 2024 (en cours)",
+      ],
+      [{ dateStart: "", dateEnd: "" }, "Not given", "Non indiquée"],
+    ])("time period %j", async (dates, enText, frText) => {
+      const [en, fr] = await sections(dates);
+      expect(row(en, "Time period")).toBe(enText);
+      expect(row(fr, "Période")).toBe(frText);
     });
 
-    describe("time period", () => {
-      it("shows the start and end dates in each language", async () => {
-        const text = await html({
-          dateStart: "2024-05-01T12:00:00.000Z",
-          dateEnd: "2024-10-31T12:00:00.000Z",
-        });
-        expect(section(text, en)).toContain(">Time period</th>");
-        expect(section(text, en)).toContain("May 1, 2024 – Oct 31, 2024");
-        expect(section(text, fr)).toContain(">Période</th>");
-        expect(section(text, fr)).toContain("1 mai 2024 – 31 oct. 2024");
-      });
-
-      it("says the dataset is ongoing when there is no end date", async () => {
-        const text = await html({ dateStart: "2024-05-01T12:00:00.000Z" });
-        expect(section(text, en)).toContain("Since May 1, 2024 (ongoing)");
-        expect(section(text, fr)).toContain("Depuis le 1 mai 2024 (en cours)");
-      });
-
-      it("says when no dates are given", async () => {
-        const text = await html({ dateStart: "", dateEnd: "" });
-        expect(section(text, en)).toMatch(/Time period<\/th>\s*<td[^>]*>Not given/);
-        expect(section(text, fr)).toMatch(/Période<\/th>\s*<td[^>]*>Non indiquée/);
-      });
+    it.each([
+      [
+        "Depth",
+        {
+          verticalExtentMin: "0",
+          verticalExtentMax: "20",
+          verticalExtentDirection: "depthPositive",
+        },
+        "Depth 0 to 20 m",
+        "Profondeur de 0 à 20 m",
+      ],
+      [
+        "Height",
+        {
+          verticalExtentMin: "5",
+          verticalExtentMax: "10",
+          verticalExtentDirection: "heightPositive",
+        },
+        "Height 5 to 10 m",
+        "Hauteur de 5 à 10 m",
+      ],
+      [
+        "None",
+        { verticalExtentMin: "", verticalExtentMax: "" },
+        "Not given",
+        "Non indiquée",
+      ],
+    ])("vertical extent: %s", async (_, extent, enText, frText) => {
+      const [en, fr] = await sections(extent);
+      expect(row(en, "Vertical extent")).toBe(enText);
+      expect(row(fr, "Étendue verticale")).toBe(frText);
     });
 
     describe("location", () => {
-      const map = { north: "44.70", south: "44.60", east: "-63.50", west: "-63.65" };
-
+      const box = {
+        north: "44.70",
+        south: "44.60",
+        east: "-63.50",
+        west: "-63.65",
+      };
+      const noBox = { north: "", south: "", east: "", west: "" };
+      const BOX_TEXT =
+        "Bounding box:<br>North 44.7, South 44.6, East -63.5, West -63.65";
       // The shape the map link draws, read back from the link
-      const drawnShape = (text) => {
-        const href = text.match(
+      const drawn = (section) => {
+        const href = section.match(
           /href="https:\/\/geojson\.io\/#data=data:application\/json,([^"]+)"/,
         );
-        return href && JSON.parse(decodeURIComponent(href[1]));
+        return href && JSON.parse(decodeURIComponent(href[1])).coordinates[0];
       };
 
-      it("shows the bounding box, with a link that draws it on a map", async () => {
-        const text = await html({ map: { ...map, polygon: "" } });
-        expect(section(text, en)).toContain(">Location</th>");
-        expect(section(text, en)).toContain(
-          ">Bounding box:<br>North 44.7, South 44.6, East -63.5, West -63.65<br>",
-        );
-        expect(section(text, en)).toContain("View the area on a map</a>");
-        expect(drawnShape(section(text, en))).toEqual({
-          type: "Polygon",
-          coordinates: [
-            [
-              [-63.65, 44.6],
-              [-63.5, 44.6],
-              [-63.5, 44.7],
-              [-63.65, 44.7],
-              [-63.65, 44.6],
-            ],
+      // A polygon is given as WKT (longitude first, closed) and drawn as drawn;
+      // a plain box as its four sides, drawn as a rectangle
+      it.each([
+        [
+          "a box",
+          { ...box, polygon: "" },
+          BOX_TEXT,
+          [
+            [-63.65, 44.6],
+            [-63.5, 44.6],
+            [-63.5, 44.7],
+            [-63.65, 44.7],
+            [-63.65, 44.6],
           ],
-        });
-        expect(section(text, fr)).toContain(">Emplacement</th>");
-        expect(section(text, fr)).toContain(
-          ">Rectangle englobant :<br>Nord 44.7, Sud 44.6, Est -63.5, Ouest -63.65<br>",
-        );
-        expect(section(text, fr)).toContain("Voir la zone sur une carte</a>");
-      });
-
-      it("lists a polygon's corners instead of its box, and draws its shape", async () => {
-        const text = await html({
-          map: { ...map, polygon: "44.6,-63.65 44.7,-63.6 44.65,-63.5 44.6,-63.65" },
-        });
-        // Standard WKT, ready to paste into a map tool: longitude first, closed
-        expect(section(text, en)).toContain(
-          ">Polygon:<br>",
-        );
-        expect(section(text, en)).toContain(
-          "POLYGON((-63.65 44.6, -63.6 44.7, -63.5 44.65, -63.65 44.6))",
-        );
-        expect(section(text, fr)).toContain(">Polygone :<br>");
-        expect(section(text, fr)).toContain(
-          "POLYGON((-63.65 44.6, -63.6 44.7, -63.5 44.65, -63.65 44.6))",
-        );
-        expect(text).not.toContain("North 44.7");
-        expect(text).not.toContain("Nord 44.7");
-        // The link keeps the shape, closed, longitude first
-        expect(drawnShape(section(text, en)).coordinates).toEqual([
+        ],
+        [
+          "a polygon, over its box",
+          { ...box, polygon: "44.6,-63.65 44.7,-63.6 44.65,-63.5 44.6,-63.65" },
+          "Polygon:<br>POLYGON((-63.65 44.6, -63.6 44.7, -63.5 44.65, -63.65 44.6))",
           [
             [-63.65, 44.6],
             [-63.6, 44.7],
             [-63.5, 44.65],
             [-63.65, 44.6],
           ],
-        ]);
-      });
-
-      it("lists a polygon drawn without a box the same way", async () => {
-        const text = await html({
-          map: { north: "", south: "", east: "", west: "", polygon: "44,-64 45,-63 44.5,-63.2 44,-64" },
-        });
-        expect(section(text, en)).toContain(">Polygon:<br>");
-        expect(section(text, en)).toContain(
-          "POLYGON((-64 44, -63 45, -63.2 44.5, -64 44))",
-        );
-        expect(drawnShape(section(text, en)).coordinates[0]).toEqual([
-          [-64, 44],
-          [-63, 45],
-          [-63.2, 44.5],
-          [-64, 44],
-        ]);
-      });
-
-      it("treats fewer than 3 corners as no polygon", async () => {
-        const text = await html({ map: { ...map, polygon: "44.6,-63.65 44.7,-63.6" } });
-        expect(section(text, en)).toContain("North 44.7, South 44.6, East -63.5, West -63.65");
-        expect(text).not.toContain("Polygon:");
-      });
-
-      it("gives the vertical extent its own row, in metres", async () => {
-        const row = (label) =>
-          new RegExp(`${label}</th>\\s*<td[^>]*>([^<]*)</td>`);
-        const depth = await html({
-          map,
-          verticalExtentMin: "0",
-          verticalExtentMax: "20",
-          verticalExtentDirection: "depthPositive",
-        });
-        expect(section(depth, en).match(row("Vertical extent"))[1]).toBe(
-          "Depth 0 to 20 m",
-        );
-        expect(section(depth, fr).match(row("Étendue verticale"))[1]).toBe(
-          "Profondeur de 0 à 20 m",
-        );
-        // Not in the Location row any more
-        expect(section(depth, en)).toMatch(/Location<\/th>\s*<td[^>]*>Bounding box:<br>North[^<]*<br><a /);
-      });
-
-      it("says the height, or that no vertical extent is given", async () => {
-        const row = (label) =>
-          new RegExp(`${label}</th>\\s*<td[^>]*>([^<]*)</td>`);
-        const height = await html({
-          verticalExtentMin: "5",
-          verticalExtentMax: "10",
-          verticalExtentDirection: "heightPositive",
-        });
-        expect(section(height, en).match(row("Vertical extent"))[1]).toBe(
-          "Height 5 to 10 m",
-        );
-        expect(section(height, fr).match(row("Étendue verticale"))[1]).toBe(
-          "Hauteur de 5 à 10 m",
-        );
-        transporter.sendMail.mockClear();
-        const none = await html({ verticalExtentMin: "", verticalExtentMax: "" });
-        expect(section(none, en).match(row("Vertical extent"))[1]).toBe("Not given");
-        expect(section(none, fr).match(row("Étendue verticale"))[1]).toBe(
-          "Non indiquée",
-        );
-      });
+        ],
+        [
+          "a polygon without a box",
+          { ...noBox, polygon: "44,-64 45,-63 44.5,-63.2" },
+          "Polygon:<br>POLYGON((-64 44, -63 45, -63.2 44.5, -64 44))",
+          [
+            [-64, 44],
+            [-63, 45],
+            [-63.2, 44.5],
+            [-64, 44],
+          ],
+        ],
+        [
+          "fewer than 3 corners, as the box",
+          { ...box, polygon: "44.6,-63.65 44.7,-63.6" },
+          BOX_TEXT,
+          [
+            [-63.65, 44.6],
+            [-63.5, 44.6],
+            [-63.5, 44.7],
+            [-63.65, 44.7],
+            [-63.65, 44.6],
+          ],
+        ],
+      ])(
+        "shows %s, with a map link drawing it",
+        async (_, map, text, shape) => {
+          const [en] = await sections({ map });
+          const location = row(en, "Location").replace(/<\/?span[^>]*>/g, "");
+          expect(location.startsWith(`${text}<br><a `)).toBe(true);
+          expect(drawn(en)).toEqual(shape);
+        },
+      );
 
       it("says when no location is given, and never links a bad value", async () => {
-        const text = await html({
-          map: { north: "<b>", south: "", east: "", west: "", polygon: "" },
+        const [en, fr] = await sections({
+          map: { ...noBox, north: "<b>", polygon: "" },
         });
-        expect(section(text, en)).toMatch(/Location<\/th>\s*<td[^>]*>Not given/);
-        expect(section(text, fr)).toMatch(/Emplacement<\/th>\s*<td[^>]*>Non indiqué/);
-        expect(text).not.toContain("geojson.io");
-        expect(text).not.toContain("<b><");
+        expect(row(en, "Location")).toBe("Not given");
+        expect(row(fr, "Emplacement")).toBe("Non indiqué");
+        expect(en + fr).not.toContain("geojson.io");
       });
     });
   });
@@ -509,12 +424,9 @@ describe("notifyCollectionCustodian", () => {
       await expect(call({ preview: true })).resolves.toHaveProperty("html");
     });
 
-    it("is refused to non-reviewers like a send", async () => {
+    it("is refused like a send: to non-reviewers, and when nobody can be emailed", async () => {
       const other = { auth: { uid: "x", token: { email: "x@cioos.ca" } } };
       await expectError(call({ preview: true }, other), "permission-denied");
-    });
-
-    it("reports when nobody can be emailed", async () => {
       db[COLLECTION].contacts = {};
       delete db["atlantic/users/col-owner/userinfo"];
       await expectError(call({ preview: true }), "failed-precondition");

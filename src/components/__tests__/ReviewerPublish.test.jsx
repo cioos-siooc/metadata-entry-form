@@ -94,34 +94,20 @@ const publishWindow = () => screen.queryByRole("dialog");
 describe("Publishing with Collection links", () => {
   beforeEach(() => setRecord());
 
-  it("blocks Publish while a Collection link is undecided", () => {
-    renderPage();
-    fireEvent.click(screen.getByText("Publish"));
-    expect(
-      screen.getByText(
-        /can't publish yet: 1 collection link needs a decision/i,
-      ),
-    ).toBeTruthy();
-    expect(publishWindow()).toBeNull();
-  });
-
-  it("blocks GitHub publishing too", () => {
-    renderPage();
-    fireEvent.click(screen.getByText("GitHub publish"));
-    expect(screen.getByText(/can't publish yet/i)).toBeTruthy();
-  });
-
-  it("blocks a Collection link added after the review", () => {
-    setRecord({
-      statuses: { f: { status: "rejected" } },
-      links: [CLOSED, "https://doi.org/10.5072/new"],
-    });
-    renderPage();
-    fireEvent.click(screen.getByText("Publish"));
-    expect(
-      screen.getByText(/1 collection link hasn't been reviewed/i),
-    ).toBeTruthy();
-  });
+  // The check itself is tested in collectionFindings.test.js; here, that both buttons use it
+  it.each(["Publish", "GitHub publish"])(
+    "blocks %s while a Collection link is undecided",
+    (button) => {
+      renderPage();
+      fireEvent.click(screen.getByText(button));
+      expect(
+        screen.getByText(
+          /can't publish yet: 1 collection link needs a decision/i,
+        ),
+      ).toBeTruthy();
+      expect(publishWindow()).toBeNull();
+    },
+  );
 
   it("opens the publish window once every link is decided", () => {
     setRecord({ statuses: { f: { status: "rejected" } } });
