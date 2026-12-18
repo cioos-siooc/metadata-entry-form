@@ -18,8 +18,8 @@ const microsoftProvider = new OAuthProvider("microsoft.com");
 microsoftProvider.setCustomParameters({ prompt: "select_account" });
 
 const orcidProvider = new OAuthProvider("oidc.orcid");
+// ORCID supports only the openid scope and sends no email (see ContactEmailDialog).
 orcidProvider.addScope("openid");
-orcidProvider.addScope("email");
 orcidProvider.setCustomParameters({ prompt: "login" });
 
 const providersById = {

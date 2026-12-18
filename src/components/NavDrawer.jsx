@@ -55,6 +55,7 @@ import { auth } from "../auth";
 import { En, Fr, I18n } from "./I18n";
 import WhatsNewDialog from "./Pages/WhatsNew";
 import ConnectedAccountsDialog from "./ConnectedAccountsDialog";
+import ContactEmailDialog from "./ContactEmailDialog";
 
 import { UserContext } from "../providers/UserProvider";
 
@@ -209,6 +210,7 @@ export default function MiniDrawer({ children }) {
     isReviewer: userIsReviewer,
     isAdmin: userIsAdmin,
     hasSharedRecords,
+    contactEmail,
   } = useContext(UserContext);
 
   let { language = "en", region = "region-select" } = useParams();
@@ -822,7 +824,7 @@ export default function MiniDrawer({ children }) {
                       </ListItemIcon>
                       <ListItemText
                         primary={user.displayName}
-                        secondary={user.email}
+                        secondary={contactEmail || user.email}
                         secondaryTypographyProps={{
                           variant: "caption",
                           sx: {
@@ -888,6 +890,7 @@ export default function MiniDrawer({ children }) {
         open={connectedAccountsOpen}
         onClose={() => setConnectedAccountsOpen(false)}
       />
+      <ContactEmailDialog onLogout={handleLogout} />
     </div>
   );
 }

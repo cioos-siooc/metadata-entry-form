@@ -53,7 +53,9 @@ exports.notifyReviewer = functions.database
       const authorUserInfoFB = await db
         .ref(`/${region}/users/${userID}/userinfo`)
         .once("value");
-      const authorUserInfo = authorUserInfoFB.toJSON();
+      // userinfo or its email can be missing, e.g. an ORCID-only account that never
+      // entered a contact email
+      const authorUserInfo = authorUserInfoFB.toJSON() || {};
 
       const authorEmail = authorUserInfo.email;
 
@@ -81,15 +83,19 @@ exports.notifyReviewer = functions.database
         );
       }
 
-      console.log("Emailing submission confirmation to author", authorEmail);
-      await sendMail(
-        mailOptionsAuthorSubmissionConfirmation(
-          authorEmail,
-          titleEn,
-          titleFr,
-          region,
-        ),
-      );
+      if (authorEmail) {
+        console.log("Emailing submission confirmation to author", authorEmail);
+        await sendMail(
+          mailOptionsAuthorSubmissionConfirmation(
+            authorEmail,
+            titleEn,
+            titleFr,
+            region,
+          ),
+        );
+      } else {
+        console.log(`No email for author ${userID}, skipping confirmation`);
+      }
 
       // A reviewer/admin submitting on the owner's behalf doesn't need to be told about it
       if (context.auth && context.auth.uid !== userID) {
@@ -153,7 +159,9 @@ exports.notifyUser = functions.database
       const authorUserInfoFB = await db
         .ref(`/${region}/users/${userID}/userinfo`)
         .once("value");
-      const authorUserInfo = authorUserInfoFB.toJSON();
+      // userinfo or its email can be missing, e.g. an ORCID-only account that never
+      // entered a contact email
+      const authorUserInfo = authorUserInfoFB.toJSON() || {};
 
       const authorEmail = authorUserInfo.email;
 
@@ -173,6 +181,10 @@ exports.notifyUser = functions.database
         return;
       }
 
+      if (!authorEmail) {
+        console.log(`No email for author ${userID}, skipping notification`);
+        return;
+      }
       await sendMail(mailOptionsAuthor(authorEmail, titleEn, titleFr, region));
     }
   });

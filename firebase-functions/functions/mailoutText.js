@@ -48,9 +48,11 @@ function mailOptionsReviewer(
   const reviewerUrlEn = `${FORM_URL}/#/en/${region}/reviewer`;
   const reviewerUrlFr = `${FORM_URL}/#/fr/${region}/reviewer`;
 
-  const submittedBy = authorName
-    ? `${authorName} &lt;${authorEmail}&gt;`
-    : authorEmail;
+  // Either may be missing: an ORCID-only author may have no email
+  const submittedBy =
+    authorName && authorEmail
+      ? `${authorName} &lt;${authorEmail}&gt;`
+      : authorName || authorEmail || "unknown";
 
   return {
     from: "CIOOS Metadata Notifications <cioos.metadata.notifications@gmail.com>",
