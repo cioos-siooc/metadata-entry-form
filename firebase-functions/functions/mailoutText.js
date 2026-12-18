@@ -281,13 +281,15 @@ const escapeHtml = (value) =>
 const ABSTRACT_MAX = 1000;
 const RESOURCES_MAX = 5;
 
-// Inline styles: email apps drop <style> blocks
-const BODY_STYLE =
-  "font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222; margin: 24px 0";
-const CELL =
-  "padding: 8px 0; border-top: 1px solid #e5e5e5; vertical-align: top";
+// Inline styles: email apps drop <style> blocks. One font, size and colour throughout,
+// repeated on table cells because some email apps don't pass them into tables.
+const FONT =
+  "font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222";
+const BODY_STYLE = `${FONT}; margin: 24px 0`;
+const CELL = `${FONT}; padding: 8px 0; border-top: 1px solid #e5e5e5; vertical-align: top`;
 const LABEL_STYLE = `${CELL}; width: 130px; padding-right: 16px; text-align: left; font-weight: bold; white-space: nowrap`;
-const NOTE_STYLE = "color: #555; font-size: 13px; word-break: break-all";
+// Long URLs and WKT wrap instead of widening the email
+const WRAP_STYLE = "word-break: break-all";
 
 // RTDB returns arrays as objects keyed by index
 const asList = (value) =>
@@ -316,14 +318,133 @@ function resourceList(distribution, lang) {
     const label = /^https?:\/\//i.test(url)
       ? `<a href="${url}">${name}</a>`
       : name;
-    return `<li style="margin-bottom: 6px">${label}<br><span style="${NOTE_STYLE}">${url}</span></li>`;
+    return `<li style="margin-bottom: 6px">${label}<br><span style="${WRAP_STYLE}">${url}</span></li>`;
   });
   const more = resources.length - RESOURCES_MAX;
   if (more > 0) {
     const text = lang === "fr" ? `et ${more} autres` : `and ${more} more`;
-    items.push(`<li style="color: #555">${text}</li>`);
+    items.push(`<li>${text}</li>`);
   }
   return `<ul style="margin: 0; padding-left: 18px">${items.join("")}</ul>`;
+}
+
+const LOCALES = { en: "en-CA", fr: "fr-CA" };
+
+// "May 1, 2024" / "1 mai 2024"; empty for a missing or unreadable date
+const formatDate = (value, lang) => {
+  const date = new Date(value || "");
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(LOCALES[lang], {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  });
+};
+
+function timePeriod(record, lang) {
+  const fr = lang === "fr";
+  const start = formatDate(record.dateStart, lang);
+  const end = formatDate(record.dateEnd, lang);
+  if (start && end) return `${start} – ${end}`;
+  if (start) return fr ? `Depuis le ${start} (en cours)` : `Since ${start} (ongoing)`;
+  if (end) return fr ? `Jusqu'au ${end}` : `Until ${end}`;
+  return fr ? "Non indiquée" : "Not given";
+}
+
+// A number, or null: only numbers reach the email and the map link
+const toNumber = (value) => {
+  if (value === null || value === undefined || String(value).trim() === "") {
+    return null;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+// The drawn polygon's corners as [lat, lon], each once ("lat,lon lat,lon ...", where
+// the form repeats the first corner to close the shape); empty unless it makes a shape
+function polygonPoints(map) {
+  const points = String(map.polygon || "")
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.split(",").map(toNumber))
+    .filter((p) => p.length === 2 && p.every((n) => n !== null));
+  const [first] = points;
+  const last = points[points.length - 1];
+  if (points.length > 1 && first[0] === last[0] && first[1] === last[1]) {
+    points.pop();
+  }
+  return points.length >= 3 ? points : [];
+}
+
+// The bounding box, or null unless all four sides are numbers
+function boundingBox(map) {
+  const box = ["north", "south", "east", "west"].map((k) => toNumber(map[k]));
+  if (box.some((n) => n === null)) return null;
+  const [north, south, east, west] = box;
+  return { north, south, east, west };
+}
+
+// geojson.io draws the shape itself: the polygon as drawn, else the box. GeoJSON
+// puts longitude first, and a shape must end where it starts.
+function mapLink(points, box) {
+  const ring = points.length
+    ? points.map(([lat, lon]) => [lon, lat])
+    : [
+        [box.west, box.south],
+        [box.east, box.south],
+        [box.east, box.north],
+        [box.west, box.north],
+      ];
+  ring.push(ring[0]);
+  const shape = { type: "Polygon", coordinates: [ring] };
+  return `https://geojson.io/#data=data:application/json,${encodeURIComponent(
+    JSON.stringify(shape),
+  )}`;
+}
+
+// Well-Known Text, which map tools accept pasted in: longitude first, closed
+const wkt = (points) =>
+  `POLYGON((${[...points, points[0]]
+    .map(([lat, lon]) => `${lon} ${lat}`)
+    .join(", ")}))`;
+
+// "Depth 0 to 20 m" / "Profondeur de 0 à 20 m", or not given
+function verticalExtent(record, lang) {
+  const fr = lang === "fr";
+  const min = toNumber(record.verticalExtentMin);
+  const max = toNumber(record.verticalExtentMax);
+  if (min === null || max === null) return fr ? "Non indiquée" : "Not given";
+  const height = record.verticalExtentDirection === "heightPositive";
+  if (fr) return `${height ? "Hauteur" : "Profondeur"} de ${min} à ${max} m`;
+  return `${height ? "Height" : "Depth"} ${min} to ${max} m`;
+}
+
+// A polygon is given as WKT to copy; only a plain box is given as its four sides
+function location(record, lang) {
+  const fr = lang === "fr";
+  const map = record.map || {};
+  const points = polygonPoints(map);
+  const box = boundingBox(map);
+  if (!points.length && !box) return fr ? "Non indiqué" : "Not given";
+  const lines = [];
+  if (points.length) {
+    lines.push(
+      fr ? "Polygone :" : "Polygon:",
+      `<span style="${WRAP_STYLE}">${wkt(points)}</span>`,
+    );
+  } else {
+    const { north, south, east, west } = box;
+    lines.push(
+      fr ? "Rectangle englobant :" : "Bounding box:",
+      fr
+        ? `Nord ${north}, Sud ${south}, Est ${east}, Ouest ${west}`
+        : `North ${north}, South ${south}, East ${east}, West ${west}`,
+    );
+  }
+  const mapUrl = escapeHtml(mapLink(points, box));
+  lines.push(
+    `<a href="${mapUrl}">${fr ? "Voir la zone sur une carte" : "View the area on a map"}</a>`,
+  );
+  return lines.join("<br>");
 }
 
 // Sent by a reviewer to a Needs-approval Collection's custodians, asking whether a dataset
@@ -368,6 +489,12 @@ function mailOptionsCollectionCustodian({
         fr ? "Résumé" : "Abstract",
         `<span style="white-space: pre-line">${abstract || (fr ? "Aucun" : "None")}</span>`,
       ),
+      field(fr ? "Période" : "Time period", timePeriod(record, lang)),
+      field(fr ? "Emplacement" : "Location", location(record, lang)),
+      field(
+        fr ? "Étendue verticale" : "Vertical extent",
+        verticalExtent(record, lang),
+      ),
       field(
         fr ? "Ressources" : "Resources",
         resourceList(record.distribution, lang),
@@ -375,7 +502,7 @@ function mailOptionsCollectionCustodian({
     ];
     return `
 <div style="${BODY_STYLE}">
-  <p style="margin: 0 0 8px; font-size: 17px; font-weight: bold">${heading}</p>
+  <p style="margin: 0 0 8px; font-weight: bold">${heading}</p>
   <p style="margin: 0 0 16px">${intro}</p>
   <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse: collapse; width: 100%">${rows.join("")}
   </table>

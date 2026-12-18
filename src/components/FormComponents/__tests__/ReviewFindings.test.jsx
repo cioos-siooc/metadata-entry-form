@@ -634,10 +634,26 @@ describe("Notify custodian", () => {
     expect(dialog.textContent).toContain("c@org.ca, o@org.ca");
     expect(dialog.textContent).toContain("rev@cioos.ca");
     expect(dialog.textContent).toContain("May this dataset join");
-    expect(screen.getByTitle("Email preview").getAttribute("srcdoc")).toBe(
+    expect(screen.getByTitle("Email preview").getAttribute("srcdoc")).toContain(
       EMAIL.html,
     );
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the preview's links in a new tab, and never runs its scripts", async () => {
+    const notify = callable();
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+    fireEvent.click(notifyButton());
+    await screen.findByRole("dialog", {
+      name: /email the collection's custodian/i,
+    });
+    const preview = screen.getByTitle("Email preview");
+    // A link clicked inside the preview would otherwise load in the preview itself
+    expect(preview.getAttribute("srcdoc")).toMatch(/^<base target="_blank">/);
+    const sandbox = preview.getAttribute("sandbox").split(" ");
+    expect(sandbox).toContain("allow-popups");
+    expect(sandbox).toContain("allow-popups-to-escape-sandbox");
+    expect(sandbox).not.toContain("allow-scripts");
   });
 
   it("sends only on Send, then closes", async () => {

@@ -623,12 +623,14 @@ const NotifyDialog = ({ open, onClose, onNotify, sends }) => {
                 {header(<I18n en="Subject" fr="Objet" />, email.subject)}
               </TableBody>
             </Table>
-            {/* The server escapes record text; the sandbox keeps the HTML inert anyway */}
+            {/* The server escapes record text; the sandbox keeps the HTML inert anyway
+                (no scripts). Links open in a new tab: loaded in the preview itself, a
+                page that refuses to be framed leaves it blank, with no way back. */}
             <Box
               component="iframe"
               title="Email preview"
-              sandbox=""
-              srcDoc={email.html}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              srcDoc={`<base target="_blank">${email.html}`}
               sx={{
                 mt: 2,
                 width: "100%",

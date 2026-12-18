@@ -186,6 +186,17 @@ describe("notifyCollectionCustodian", () => {
       expect(text).not.toContain("How to answer");
     });
 
+    it("uses one font size and colour throughout", async () => {
+      const text = await html({
+        distribution: { 0: { name: { en: "R" }, url: "https://example.ca/r" } },
+        map: { north: "1", south: "0", east: "1", west: "0", polygon: "0,0 1,0 1,1 0,0" },
+      });
+      const sizes = new Set(text.match(/font-size: *[^;"]+/g));
+      const colours = new Set(text.match(/(?<!-)color: *[^;"]+/g));
+      expect([...sizes]).toEqual(["font-size: 14px"]);
+      expect([...colours]).toEqual(["color: #222"]);
+    });
+
     it("lets the content use the full width of the window", async () => {
       expect(await html()).not.toContain("max-width");
     });
@@ -242,6 +253,170 @@ describe("notifyCollectionCustodian", () => {
       const text = await html({});
       expect(section(text, en)).toContain("None listed");
       expect(section(text, fr)).toContain("Aucune");
+    });
+
+    describe("time period", () => {
+      it("shows the start and end dates in each language", async () => {
+        const text = await html({
+          dateStart: "2024-05-01T12:00:00.000Z",
+          dateEnd: "2024-10-31T12:00:00.000Z",
+        });
+        expect(section(text, en)).toContain(">Time period</th>");
+        expect(section(text, en)).toContain("May 1, 2024 – Oct 31, 2024");
+        expect(section(text, fr)).toContain(">Période</th>");
+        expect(section(text, fr)).toContain("1 mai 2024 – 31 oct. 2024");
+      });
+
+      it("says the dataset is ongoing when there is no end date", async () => {
+        const text = await html({ dateStart: "2024-05-01T12:00:00.000Z" });
+        expect(section(text, en)).toContain("Since May 1, 2024 (ongoing)");
+        expect(section(text, fr)).toContain("Depuis le 1 mai 2024 (en cours)");
+      });
+
+      it("says when no dates are given", async () => {
+        const text = await html({ dateStart: "", dateEnd: "" });
+        expect(section(text, en)).toMatch(/Time period<\/th>\s*<td[^>]*>Not given/);
+        expect(section(text, fr)).toMatch(/Période<\/th>\s*<td[^>]*>Non indiquée/);
+      });
+    });
+
+    describe("location", () => {
+      const map = { north: "44.70", south: "44.60", east: "-63.50", west: "-63.65" };
+
+      // The shape the map link draws, read back from the link
+      const drawnShape = (text) => {
+        const href = text.match(
+          /href="https:\/\/geojson\.io\/#data=data:application\/json,([^"]+)"/,
+        );
+        return href && JSON.parse(decodeURIComponent(href[1]));
+      };
+
+      it("shows the bounding box, with a link that draws it on a map", async () => {
+        const text = await html({ map: { ...map, polygon: "" } });
+        expect(section(text, en)).toContain(">Location</th>");
+        expect(section(text, en)).toContain(
+          ">Bounding box:<br>North 44.7, South 44.6, East -63.5, West -63.65<br>",
+        );
+        expect(section(text, en)).toContain("View the area on a map</a>");
+        expect(drawnShape(section(text, en))).toEqual({
+          type: "Polygon",
+          coordinates: [
+            [
+              [-63.65, 44.6],
+              [-63.5, 44.6],
+              [-63.5, 44.7],
+              [-63.65, 44.7],
+              [-63.65, 44.6],
+            ],
+          ],
+        });
+        expect(section(text, fr)).toContain(">Emplacement</th>");
+        expect(section(text, fr)).toContain(
+          ">Rectangle englobant :<br>Nord 44.7, Sud 44.6, Est -63.5, Ouest -63.65<br>",
+        );
+        expect(section(text, fr)).toContain("Voir la zone sur une carte</a>");
+      });
+
+      it("lists a polygon's corners instead of its box, and draws its shape", async () => {
+        const text = await html({
+          map: { ...map, polygon: "44.6,-63.65 44.7,-63.6 44.65,-63.5 44.6,-63.65" },
+        });
+        // Standard WKT, ready to paste into a map tool: longitude first, closed
+        expect(section(text, en)).toContain(
+          ">Polygon:<br>",
+        );
+        expect(section(text, en)).toContain(
+          "POLYGON((-63.65 44.6, -63.6 44.7, -63.5 44.65, -63.65 44.6))",
+        );
+        expect(section(text, fr)).toContain(">Polygone :<br>");
+        expect(section(text, fr)).toContain(
+          "POLYGON((-63.65 44.6, -63.6 44.7, -63.5 44.65, -63.65 44.6))",
+        );
+        expect(text).not.toContain("North 44.7");
+        expect(text).not.toContain("Nord 44.7");
+        // The link keeps the shape, closed, longitude first
+        expect(drawnShape(section(text, en)).coordinates).toEqual([
+          [
+            [-63.65, 44.6],
+            [-63.6, 44.7],
+            [-63.5, 44.65],
+            [-63.65, 44.6],
+          ],
+        ]);
+      });
+
+      it("lists a polygon drawn without a box the same way", async () => {
+        const text = await html({
+          map: { north: "", south: "", east: "", west: "", polygon: "44,-64 45,-63 44.5,-63.2 44,-64" },
+        });
+        expect(section(text, en)).toContain(">Polygon:<br>");
+        expect(section(text, en)).toContain(
+          "POLYGON((-64 44, -63 45, -63.2 44.5, -64 44))",
+        );
+        expect(drawnShape(section(text, en)).coordinates[0]).toEqual([
+          [-64, 44],
+          [-63, 45],
+          [-63.2, 44.5],
+          [-64, 44],
+        ]);
+      });
+
+      it("treats fewer than 3 corners as no polygon", async () => {
+        const text = await html({ map: { ...map, polygon: "44.6,-63.65 44.7,-63.6" } });
+        expect(section(text, en)).toContain("North 44.7, South 44.6, East -63.5, West -63.65");
+        expect(text).not.toContain("Polygon:");
+      });
+
+      it("gives the vertical extent its own row, in metres", async () => {
+        const row = (label) =>
+          new RegExp(`${label}</th>\\s*<td[^>]*>([^<]*)</td>`);
+        const depth = await html({
+          map,
+          verticalExtentMin: "0",
+          verticalExtentMax: "20",
+          verticalExtentDirection: "depthPositive",
+        });
+        expect(section(depth, en).match(row("Vertical extent"))[1]).toBe(
+          "Depth 0 to 20 m",
+        );
+        expect(section(depth, fr).match(row("Étendue verticale"))[1]).toBe(
+          "Profondeur de 0 à 20 m",
+        );
+        // Not in the Location row any more
+        expect(section(depth, en)).toMatch(/Location<\/th>\s*<td[^>]*>Bounding box:<br>North[^<]*<br><a /);
+      });
+
+      it("says the height, or that no vertical extent is given", async () => {
+        const row = (label) =>
+          new RegExp(`${label}</th>\\s*<td[^>]*>([^<]*)</td>`);
+        const height = await html({
+          verticalExtentMin: "5",
+          verticalExtentMax: "10",
+          verticalExtentDirection: "heightPositive",
+        });
+        expect(section(height, en).match(row("Vertical extent"))[1]).toBe(
+          "Height 5 to 10 m",
+        );
+        expect(section(height, fr).match(row("Étendue verticale"))[1]).toBe(
+          "Hauteur de 5 à 10 m",
+        );
+        transporter.sendMail.mockClear();
+        const none = await html({ verticalExtentMin: "", verticalExtentMax: "" });
+        expect(section(none, en).match(row("Vertical extent"))[1]).toBe("Not given");
+        expect(section(none, fr).match(row("Étendue verticale"))[1]).toBe(
+          "Non indiquée",
+        );
+      });
+
+      it("says when no location is given, and never links a bad value", async () => {
+        const text = await html({
+          map: { north: "<b>", south: "", east: "", west: "", polygon: "" },
+        });
+        expect(section(text, en)).toMatch(/Location<\/th>\s*<td[^>]*>Not given/);
+        expect(section(text, fr)).toMatch(/Emplacement<\/th>\s*<td[^>]*>Non indiqué/);
+        expect(text).not.toContain("geojson.io");
+        expect(text).not.toContain("<b><");
+      });
     });
   });
 
