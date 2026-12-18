@@ -147,9 +147,7 @@ const ContactEmailDialog = ({ onLogout }) => {
               <Button
                 key={id}
                 variant="outlined"
-                startIcon={
-                  busy === id ? <CircularProgress size={16} /> : icon
-                }
+                startIcon={busy === id ? <CircularProgress size={16} /> : icon}
                 disabled={Boolean(busy)}
                 onClick={() => handleLink(id)}
               >
