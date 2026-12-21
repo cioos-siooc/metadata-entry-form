@@ -37,8 +37,8 @@ import PlatformTab from "../Tabs/PlatformTab";
 import SpatialTab from "../Tabs/SpatialTab";
 import SubmitTab from "../Tabs/SubmitTab";
 import ReviewFindings, {
+  applyFix,
   DRAWER_WIDTH,
-  mergeSuggested,
   scrollToField,
   setFindingStatus,
 } from "../FormComponents/ReviewFindings";
@@ -705,7 +705,7 @@ export class MetadataForm extends FormClassTemplate {
                 onApplySuggested={(finding) =>
                   this.setState(
                     ({ record: current, pendingApplied: pending }) => ({
-                      record: mergeSuggested(current, finding.suggested),
+                      record: applyFix(current, finding),
                       pendingApplied: [...pending, finding.id],
                       saveDisabled: false,
                     }),

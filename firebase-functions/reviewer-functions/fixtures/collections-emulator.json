@@ -1,0 +1,214 @@
+{
+  "admin": {
+    "test": {
+      "permissions": {
+        "reviewers": "reviewer@example.com"
+      }
+    }
+  },
+  "test": {
+    "users": {
+      "collection-owner": {
+        "userinfo": {
+          "displayName": "Collection Owner",
+          "email": "collection-owner@example.com"
+        },
+        "records": {
+          "collection-open": {
+            "recordID": "collection-open",
+            "identifier": "11111111-1111-4111-8111-111111111111",
+            "title": {
+              "en": "JUST TESTING Open Collection",
+              "fr": "JUST TESTING Collection ouverte"
+            },
+            "status": "published",
+            "created": "2026-12-01T00:00:00.000Z",
+            "metadataScopeIso": "initiative",
+            "membershipPolicy": "open",
+            "datasetIdentifier": "",
+            "contacts": [
+              {
+                "role": ["custodian"],
+                "givenNames": "Open",
+                "lastName": "Custodian",
+                "indEmail": "open-custodian@example.com",
+                "orgEmail": ""
+              }
+            ]
+          },
+          "collection-by-request": {
+            "recordID": "collection-by-request",
+            "identifier": "22222222-2222-4222-8222-222222222222",
+            "title": {
+              "en": "JUST TESTING Needs-approval Collection",
+              "fr": "JUST TESTING Collection sur approbation"
+            },
+            "status": "published",
+            "created": "2026-12-01T00:00:00.000Z",
+            "metadataScopeIso": "initiative",
+            "membershipPolicy": "byRequest",
+            "datasetIdentifier": "https://doi.org/10.5072/collection-by-request",
+            "contacts": [
+              {
+                "role": ["custodian", "pointOfContact"],
+                "givenNames": "Request",
+                "lastName": "Custodian",
+                "orgName": "JUST TESTING Collections Org",
+                "indEmail": "request-custodian@example.com",
+                "orgEmail": "collections-org@example.com"
+              },
+              {
+                "role": ["author"],
+                "givenNames": "Not",
+                "lastName": "Custodian",
+                "indEmail": "author@example.com",
+                "orgEmail": ""
+              }
+            ]
+          },
+          "collection-closed": {
+            "recordID": "collection-closed",
+            "identifier": "33333333-3333-4333-8333-333333333333",
+            "title": {
+              "en": "JUST TESTING Closed Collection",
+              "fr": "JUST TESTING Collection fermée"
+            },
+            "status": "published",
+            "created": "2026-12-01T00:00:00.000Z",
+            "metadataScopeIso": "initiative",
+            "membershipPolicy": "closed",
+            "datasetIdentifier": "https://doi.org/10.5072/collection-closed",
+            "contacts": [
+              {
+                "role": ["custodian"],
+                "givenNames": "Closed",
+                "lastName": "Custodian",
+                "indEmail": "closed-custodian@example.com",
+                "orgEmail": ""
+              }
+            ]
+          },
+          "collection-no-policy": {
+            "recordID": "collection-no-policy",
+            "identifier": "44444444-4444-4444-8444-444444444444",
+            "title": {
+              "en": "JUST TESTING Collection without a policy",
+              "fr": "JUST TESTING Collection sans politique"
+            },
+            "status": "published",
+            "created": "2026-12-01T00:00:00.000Z",
+            "metadataScopeIso": "initiative",
+            "datasetIdentifier": "https://doi.org/10.5072/collection-no-policy",
+            "contacts": [
+              {
+                "role": ["custodian"],
+                "givenNames": "Silent",
+                "lastName": "Custodian",
+                "indEmail": "",
+                "orgEmail": ""
+              }
+            ]
+          }
+        }
+      },
+      "dataset-owner": {
+        "userinfo": {
+          "displayName": "Dataset Owner",
+          "email": "dataset-owner@example.com"
+        },
+        "records": {
+          "dataset-submitted": {
+            "recordID": "dataset-submitted",
+            "identifier": "55555555-5555-4555-8555-555555555555",
+            "title": {
+              "en": "JUST TESTING Dataset linked to Collections",
+              "fr": "JUST TESTING Jeu de données lié à des collections"
+            },
+            "status": "submitted",
+            "created": "2026-12-02T00:00:00.000Z",
+            "metadataScopeIso": "dataset",
+            "associated_resources": [
+              {
+                "title": {
+                  "en": "JUST TESTING Open Collection",
+                  "fr": "JUST TESTING Collection ouverte"
+                },
+                "code": "https://catalogue.cioos.ca/dataset/ca-cioos_11111111-1111-4111-8111-111111111111",
+                "authority": "",
+                "association_type": "IsPartOf",
+                "association_type_iso": "largerWorkCitation",
+                "initiative_type": "collection"
+              },
+              {
+                "title": {
+                  "en": "JUST TESTING Needs-approval Collection",
+                  "fr": "JUST TESTING Collection sur approbation"
+                },
+                "code": "https://doi.org/10.5072/collection-by-request",
+                "authority": "DOI",
+                "association_type": "IsPartOf",
+                "association_type_iso": "largerWorkCitation",
+                "initiative_type": "collection"
+              },
+              {
+                "title": {
+                  "en": "JUST TESTING Closed Collection",
+                  "fr": "JUST TESTING Collection fermée"
+                },
+                "code": "https://doi.org/10.5072/collection-closed",
+                "authority": "DOI",
+                "association_type": "IsPartOf",
+                "association_type_iso": "largerWorkCitation",
+                "initiative_type": "collection"
+              },
+              {
+                "title": {
+                  "en": "JUST TESTING Collection without a policy",
+                  "fr": "JUST TESTING Collection sans politique"
+                },
+                "code": "https://doi.org/10.5072/collection-no-policy",
+                "authority": "DOI",
+                "association_type": "IsPartOf",
+                "association_type_iso": "largerWorkCitation",
+                "initiative_type": "collection"
+              },
+              {
+                "title": {
+                  "en": "JUST TESTING Missing Collection",
+                  "fr": "JUST TESTING Collection introuvable"
+                },
+                "code": "https://doi.org/10.5072/collection-missing",
+                "authority": "DOI",
+                "association_type": "IsPartOf",
+                "association_type_iso": "largerWorkCitation",
+                "initiative_type": "collection"
+              },
+              {
+                "title": {
+                  "en": "JUST TESTING Ordinary paper",
+                  "fr": "JUST TESTING Article ordinaire"
+                },
+                "code": "https://doi.org/10.5072/paper-1",
+                "authority": "DOI",
+                "association_type": "IsCitedBy",
+                "association_type_iso": "crossReference"
+              }
+            ]
+          },
+          "dataset-published": {
+            "recordID": "dataset-published",
+            "identifier": "66666666-6666-4666-8666-666666666666",
+            "title": {
+              "en": "JUST TESTING Published dataset without links",
+              "fr": "JUST TESTING Jeu de données publié sans liens"
+            },
+            "status": "published",
+            "created": "2026-12-02T00:00:00.000Z",
+            "metadataScopeIso": "dataset",
+            "associated_resources": []
+          }
+        }
+      }
+    }
+  }
+}

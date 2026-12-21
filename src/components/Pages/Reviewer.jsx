@@ -24,6 +24,10 @@ import {
   cloneRecord,
 } from "../../utils/firebaseRecordFunctions";
 import { preparePublishPayload } from "../../utils/publishUtils";
+import {
+  collectionLinksToDecide,
+  collectionPublishBlock,
+} from "../../utils/collectionFindings";
 import performUpdateDraftDoi, { isManagedDoi } from "../../utils/doiUpdate";
 import RecordList, { reviewerConfig } from "../RecordList";
 import { markFormNavigation } from "../RecordList/hooks";
@@ -243,14 +247,19 @@ const Reviewer = () => {
         // Draft -> Submitted
         toggleModal(setSubmitModalOpen, true, recordID, userID);
       } else if (newStatus === "published") {
-        // Submitted -> Published
-        toggleModal(setPublishModalOpen, true, recordID, userID);
+        // Submitted -> Published, once every Collection link is decided
+        const blocked = collectionPublishBlock(
+          collectionLinksToDecide(record),
+          language,
+        );
+        if (blocked) showToast(blocked, "warning");
+        else toggleModal(setPublishModalOpen, true, recordID, userID);
       } else if (newStatus === "" && record?.status === "submitted") {
         // Submitted -> Draft (unsubmit)
         toggleModal(setUnSubmitModalOpen, true, recordID, userID);
       }
     },
-    [records, toggleModal],
+    [records, toggleModal, language, showToast],
   );
 
   // Publishing is when reviewed metadata reaches DataCite: the form cannot
@@ -311,12 +320,24 @@ const Reviewer = () => {
 
   // GitHub publish handler
 
-  const handleGithubPublishClick = useCallback((recordID, userID) => {
-    setModalKey(recordID);
-    setModalUserID(userID);
-    setPublishLogs([]);
-    setGithubPublishModalOpen(true);
-  }, []);
+  const handleGithubPublishClick = useCallback(
+    (recordID, userID) => {
+      // GitHub publishing also marks the record published
+      const blocked = collectionPublishBlock(
+        collectionLinksToDecide(records.find((r) => r.recordID === recordID)),
+        language,
+      );
+      if (blocked) {
+        showToast(blocked, "warning");
+        return;
+      }
+      setModalKey(recordID);
+      setModalUserID(userID);
+      setPublishLogs([]);
+      setGithubPublishModalOpen(true);
+    },
+    [records, language, showToast],
+  );
 
   const handleGithubPublish = useCallback(
     async (environments, commitMessage) => {

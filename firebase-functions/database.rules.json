@@ -43,6 +43,8 @@
                 "inputHash": { ".validate": false },
                 "generated": { ".validate": false },
                 "checked": { ".validate": false },
+                // Custodian emails sent about a Collection finding, written by notifyCollectionCustodian
+                "notifications": { ".validate": false },
                 // A reviewer's decision on a finding: {status: applied|deferred|rejected, note?}
                 "statuses": {
                   ".write": "(',' + root.child('admin').child($region).child('permissions').child('admins').val().replace(' ', '').toLowerCase() + ',').contains(',' + auth.token.email.toLowerCase() + ',')",

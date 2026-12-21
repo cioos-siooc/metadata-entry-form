@@ -1,9 +1,12 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 import ReviewFindings, {
+  applyFix,
+  entryLines,
   findingTab,
+  hasFix,
   flattenPatch,
   mergeSuggested,
   scrollToField,
@@ -317,5 +320,327 @@ describe("qaSummary", () => {
     expect(
       qaSummary({ ...qa, checked: "2026-10-07T12:00:00Z" }, saved).outdated,
     ).toBe(true);
+  });
+});
+
+// ── Collection findings ─────────────────────────────────────────────────────────────────────
+
+const CLOSED_DOI = "https://doi.org/10.5072/closed";
+const collectionFinding = (id, policy, extra = {}) => ({
+  id,
+  agent: "collection",
+  issueType: "collection_link",
+  severity: policy === "closed" || policy === "byRequest" ? "high" : "medium",
+  field: "associated_resources",
+  description: `Linked to the ${policy} Collection.`,
+  recommendation: `What to do for ${policy}.`,
+  collection: {
+    policy,
+    code: CLOSED_DOI,
+    title: `${policy} Collection`,
+    recordID: "c-1", // found in the form
+  },
+  // RTDB returns nested arrays as objects keyed by index (see the plan's gotcha)
+  remove: {
+    field: "associated_resources",
+    match: "code",
+    values: { 0: CLOSED_DOI, 1: "10.5072/closed" },
+    where: { initiative_type: "collection" },
+  },
+  ...extra,
+});
+const links = [
+  {
+    code: CLOSED_DOI,
+    title: { en: "Closed Collection" },
+    initiative_type: "collection",
+  },
+  { code: "https://doi.org/10.5072/paper", title: { en: "A paper" } },
+  { code: CLOSED_DOI, title: { en: "Same DOI, plain related work" } },
+  {
+    code: "10.5072/closed",
+    title: { en: "Bare DOI" },
+    initiative_type: "collection",
+  },
+];
+
+const renderCollection = (
+  finding,
+  props = {},
+  statuses = {},
+  { notifications, notify = vi.fn() } = {},
+) => {
+  const rec = {
+    created: "2026-10-06T00:00:00Z",
+    associated_resources: links,
+    qa: {
+      generated: "2026-10-07T00:00:00Z",
+      findings: { 0: finding },
+      statuses,
+      notifications,
+    },
+  };
+  render(
+    <UserContext.Provider
+      value={{ reviewRecord: vi.fn(), notifyCollectionCustodian: notify }}
+    >
+      <ReviewFindings
+        record={rec}
+        unsaved={false}
+        onApplySuggested={() => {}}
+        open
+        onOpenChange={() => {}}
+        {...props}
+      />
+    </UserContext.Provider>,
+  );
+};
+const buttonNames = () =>
+  screen
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((t) =>
+      ["Preview fix", "Go to field", "Ignore", "Reject", "Restore"].includes(t),
+    );
+
+describe("applyFix / hasFix", () => {
+  it("removes only the Collection links the finding names", () => {
+    const out = applyFix(
+      { associated_resources: links },
+      collectionFinding("x", "closed"),
+    );
+    expect(out.associated_resources.map((l) => l.title.en)).toEqual([
+      "A paper",
+      "Same DOI, plain related work", // same DOI but not a Collection link: kept
+    ]);
+  });
+
+  it("still merges a suggested patch, and leaves findings without a fix alone", () => {
+    const rec = { distribution: [{ url: "a" }, { url: "https://old.test" }] };
+    expect(applyFix(rec, qa.findings[1]).distribution[1].url).toBe(
+      "https://new.test",
+    );
+    expect(applyFix(rec, qa.findings[0])).toEqual(rec);
+  });
+
+  it("knows which findings have a fix, whatever shape remove.values has", () => {
+    expect(hasFix(collectionFinding("x", "open"))).toBe(true);
+    expect(
+      hasFix(collectionFinding("x", "open", { remove: { values: [] } })),
+    ).toBe(false);
+    expect(hasFix(qa.findings[1])).toBe(true);
+    expect(hasFix(qa.findings[0])).toBe(false);
+  });
+});
+
+describe("entryLines", () => {
+  it("lists every field of an entry, page language first, without UI bookkeeping", () => {
+    const entry = {
+      title: { en: "Title", fr: "Titre", translations: { fr: {} } },
+      code: "https://doi.org/10.5072/x",
+      authority: "",
+      association_type: "IsPartOf",
+      catalogue_locked: ["title", "code"],
+    };
+    expect(entryLines(entry, "fr")).toEqual([
+      ["title", "Titre / Title"],
+      ["code", "https://doi.org/10.5072/x"],
+      ["association_type", "IsPartOf"],
+    ]);
+  });
+});
+
+const notifyButton = () =>
+  screen.queryByRole("button", { name: /^notify( again)?$/i });
+const showResolved = () =>
+  fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
+
+describe("<ReviewFindings /> Collection findings", () => {
+  beforeEach(() => set.mockClear());
+
+  // What the card offers for each policy; Notify only where a custodian must approve
+  it.each([
+    ["open", ["Preview fix", "Ignore", "Reject"], false],
+    ["byRequest", ["Preview fix", "Ignore", "Reject"], true],
+    ["closed", ["Preview fix", "Ignore"], false],
+    ["unknown", ["Preview fix", "Ignore", "Reject"], false],
+  ])("a %s card shows its buttons", (policy, buttons, notify) => {
+    renderCollection(collectionFinding("x", policy));
+    expect(buttonNames()).toEqual(buttons); // never Go to field
+    expect(Boolean(notifyButton())).toBe(notify);
+  });
+
+  it("previews removing each whole Collection link, then applies without writing a status", () => {
+    const onApplySuggested = vi.fn();
+    const finding = collectionFinding("x", "closed");
+    renderCollection(finding, { onApplySuggested });
+    fireEvent.click(screen.getByRole("button", { name: /preview fix/i }));
+    // header + one row per removed Collection link (entries 0 and 3)
+    const rows = screen.getAllByRole("row");
+    expect(
+      rows.map((r) => r.textContent.match(/^associated_resources › \d/)?.[0]),
+    ).toEqual([
+      undefined,
+      "associated_resources › 0",
+      "associated_resources › 3",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^apply$/i }));
+    expect(onApplySuggested).toHaveBeenCalledWith(finding);
+    expect(set).not.toHaveBeenCalled(); // written on save
+  });
+
+  it("keeps the link on Reject straight away, with no note to fill in", () => {
+    renderCollection(collectionFinding("x", "open"));
+    fireEvent.click(screen.getByRole("button", { name: /reject/i }));
+    expect(screen.queryByLabelText(/note/i)).toBeNull();
+    expect(set).toHaveBeenCalledWith(
+      expect.stringMatching(/\/qa\/statuses\/x$/),
+      { status: "rejected" },
+    );
+  });
+
+  // Once decided: only Restore, and not after a saved removal (the link is gone)
+  it.each([
+    ["rejected", ["Restore"]],
+    ["applied", []],
+  ])("a %s card offers %j, and no Notify", (status, buttons) => {
+    renderCollection(
+      collectionFinding("x", "byRequest"),
+      {},
+      { x: { status } },
+    );
+    showResolved();
+    expect(buttonNames()).toEqual(buttons);
+    expect(notifyButton()).toBeNull();
+  });
+});
+
+describe("Notify custodian", () => {
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+  const sendButton = () => screen.getByRole("button", { name: /send email/i });
+  const emailWindow = () =>
+    screen.queryByRole("dialog", { name: /email the collection's custodian/i });
+  const EMAIL = {
+    to: { 0: "c@org.ca", 1: "o@org.ca" },
+    replyTo: "rev@cioos.ca",
+    subject: "May this dataset join your Collection?",
+    html: "<p>A dataset asks to join your Collection</p>",
+  };
+  // The callable: a preview resolves with the email, a send with `sent`
+  const callable = (sent = Promise.resolve({ data: { to: ["c@org.ca"] } })) =>
+    vi.fn(({ preview }) => (preview ? Promise.resolve({ data: EMAIL }) : sent));
+  const LOCATION = {
+    region: "pacific",
+    userID: "u1",
+    recordID: "r1",
+    findingId: "x",
+  };
+  const openWindow = async (options) => {
+    renderCollection(collectionFinding("x", "byRequest"), {}, {}, options);
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+  };
+
+  it("shows the server's preview safely, without sending it", async () => {
+    const notify = callable();
+    await openWindow({ notify });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ ...LOCATION, preview: true });
+    expect(emailWindow().textContent).toContain("c@org.ca, o@org.ca");
+    const preview = screen.getByTitle("Email preview");
+    // Links open in a new tab (in the preview, a page that refuses framing goes blank)
+    expect(preview.getAttribute("srcdoc")).toBe(
+      `<base target="_blank">${EMAIL.html}`,
+    );
+    const sandbox = preview.getAttribute("sandbox").split(" ");
+    expect(sandbox).toContain("allow-popups-to-escape-sandbox");
+    expect(sandbox).not.toContain("allow-scripts");
+  });
+
+  it("sends nothing on Cancel, and sends on Send, then closes", async () => {
+    const notify = callable();
+    await openWindow({ notify });
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await waitFor(() => expect(emailWindow()).toBeNull());
+    expect(notify).toHaveBeenCalledTimes(1); // the preview only
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    fireEvent.click(sendButton());
+    expect(notify).toHaveBeenLastCalledWith(LOCATION);
+    await waitFor(() => expect(emailWindow()).toBeNull());
+  });
+
+  it("disables Send while sending, and shows a failed send in the window", async () => {
+    let fail;
+    await openWindow({
+      notify: callable(new Promise((_, reject) => (fail = reject))),
+    });
+    fireEvent.click(sendButton());
+    expect(sendButton().disabled).toBe(true);
+    fail({ code: "functions/unavailable" });
+    expect(await screen.findByText(/couldn't be sent/i)).toBeTruthy();
+    expect(emailWindow()).toBeTruthy();
+  });
+
+  it.each([
+    ["functions/internal", /couldn't be loaded/i],
+    ["functions/failed-precondition", /no email address/i],
+  ])(
+    "explains a preview that fails with %s, with nothing to send",
+    async (code, message) => {
+      const notify = vi.fn().mockRejectedValue({ code });
+      renderCollection(collectionFinding("x", "byRequest"), {}, {}, { notify });
+      fireEvent.click(notifyButton());
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(screen.queryByText(/couldn't be sent/i)).toBeNull();
+      expect(sendButton().disabled).toBe(true);
+    },
+  );
+
+  it("shows the send history in the window, not on the card", async () => {
+    const notifications = {
+      x: {
+        a: { by: "old@cioos.ca", at: hoursAgo(50), to: ["c@org.ca"] },
+        b: {
+          by: "rev@cioos.ca",
+          at: hoursAgo(30),
+          to: { 0: "c@org.ca", 1: "o@org.ca" },
+        },
+      },
+    };
+    renderCollection(
+      collectionFinding("x", "byRequest"),
+      {},
+      {},
+      {
+        notifications,
+        notify: callable(),
+      },
+    );
+    // The card's box says when (in the button's tooltip), not who: that is in the window
+    expect(screen.getByTestId("notify-box").textContent).toMatch(
+      /custodian approval needed/i,
+    );
+    expect(notifyButton().getAttribute("title")).toMatch(/^last emailed /i);
+    expect(screen.queryByText(/rev@cioos\.ca/)).toBeNull();
+    expect(notifyButton().textContent).toBe("Notify again");
+    fireEvent.click(notifyButton());
+    await screen.findByText(/may this dataset join/i);
+    expect(screen.getByText(/old@cioos\.ca/)).toBeTruthy();
+    expect(
+      screen.getByText(/by rev@cioos\.ca \(to c@org\.ca, o@org\.ca\)/),
+    ).toBeTruthy();
+    expect(sendButton().disabled).toBe(false); // last send over 24 hours ago
+  });
+
+  it("lets the email be read but not sent within 24 hours", async () => {
+    await openWindow({
+      notifications: {
+        x: { a: { by: "rev@cioos.ca", at: hoursAgo(2), to: ["c@org.ca"] } },
+      },
+      notify: callable(),
+    });
+    expect(sendButton().disabled).toBe(true);
+    expect(screen.getByText(/you can send again after/i)).toBeTruthy();
   });
 });

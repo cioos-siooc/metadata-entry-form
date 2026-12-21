@@ -1,92 +1,13 @@
 """review.py against an in-memory RTDB and a stubbed reviewer: `uv run pytest test_review.py`."""
 
-import sys
 import types
 
 import pytest
 from firebase_functions import https_fn
 
-# --- stub the reviewer package (heavy LLM deps) before importing review -----------------
-calls = []
-
-
-async def _fake_review_record(region, uid, rid, rec):
-    calls.append(rid)
-    return [{"id": "a"}, {"id": "b"}]
-
-
-def _fake_to_patch(raw, data):
-    ((region, tree),) = data.items()
-    ((uid, u),) = tree["users"].items()
-    ((rid, _),) = u["records"].items()
-    qa = {
-        "generated": "now",
-        "findings": [{"id": f["id"], "suggested": {"title": f["id"]}} for f in raw],
-        "suggested": {
-            "title": "b"
-        },  # record-wide merge, includes the rejected finding's fix
-    }
-    return {region: {"users": {uid: {"records": {rid: {"qa": qa}}}}}}
-
-
-for name, attrs in {
-    "cioos_metadata_reviewer": {},
-    "cioos_metadata_reviewer.agents": {},
-    "cioos_metadata_reviewer.agents.cache": {"_default": None},
-    "cioos_metadata_reviewer.firebase": {
-        "to_patch": _fake_to_patch,
-        # like the real one: only content the specialists read, no bookkeeping
-        "to_package": lambda region, uid, rid, rec: {
-            "title": rec.get("title"),
-            "status": rec.get("status"),
-        },
-    },
-    "cioos_metadata_reviewer.review": {"review_record": _fake_review_record},
-}.items():
-    sys.modules[name] = types.SimpleNamespace(**attrs)
-sys.modules["cioos_metadata_reviewer.agents"].cache = sys.modules[
-    "cioos_metadata_reviewer.agents.cache"
-]
-
-
-# --- in-memory RTDB ------------------------------------------------------------------------
-class FakeRef:
-    def __init__(self, store, path):
-        self.store, self.keys = store, [k for k in path.split("/") if k]
-
-    def child(self, path):
-        return FakeRef(self.store, "/".join(self.keys) + "/" + path)
-
-    def get(self):
-        node = self.store
-        for k in self.keys:
-            if not isinstance(node, dict) or k not in node:
-                return None
-            node = node[k]
-        return node
-
-    def set(self, value):
-        node = self.store
-        for k in self.keys[:-1]:
-            node = node.setdefault(k, {})
-        node[self.keys[-1]] = value
-
-    def update(self, values):
-        current = self.get() or {}
-        self.set({**current, **{k: v for k, v in values.items()}})
-
-    def delete(self):
-        parent = FakeRef(self.store, "/".join(self.keys[:-1])).get()
-        if parent:
-            parent.pop(self.keys[-1], None)
-
-    def transaction(self, fn):
-        value = fn(self.get())
-        self.set(value)
-        return value
-
-
-import review  # noqa: E402  (after the stubs)
+import collection_check
+import review
+from conftest import FakeRef, calls, collections_seen, extra_findings
 
 REC_PATH = "pacific/users/u1/records/r1"
 
@@ -115,6 +36,9 @@ def store(monkeypatch):
     }
     monkeypatch.setattr(review.db, "reference", lambda path: FakeRef(data, path))
     calls.clear()
+    collections_seen.clear()
+    extra_findings.clear()
+    collection_check.clear_cache()
     return data
 
 
@@ -163,7 +87,7 @@ def test_review_one_doesnt_recreate_a_deleted_record(store, monkeypatch):
     # e.g. a region run's snapshot: the record was deleted while it was being reviewed
     stale = FakeRef(store, REC_PATH).get()
 
-    async def delete_then_review(region, uid, rid, rec):
+    async def delete_then_review(region, uid, rid, rec, **_):
         FakeRef(store, REC_PATH).delete()
         return [{"id": "a"}]
 
@@ -178,7 +102,7 @@ def test_review_one_doesnt_recreate_a_deleted_record(store, monkeypatch):
 def test_review_one_drops_findings_rejected_during_the_review(store, monkeypatch):
     stale = FakeRef(store, REC_PATH).get()
 
-    async def reject_then_review(region, uid, rid, rec):
+    async def reject_then_review(region, uid, rid, rec, **_):
         FakeRef(store, REC_PATH + "/qa/statuses/b").set({"status": "rejected"})
         return [{"id": "a"}, {"id": "b"}]
 
@@ -216,7 +140,7 @@ def test_review_region_reviews_records_concurrently(store, monkeypatch):
     for i in range(review.REGION_CONCURRENCY * 2):
         records[f"c{i}"] = {"title": f"c{i}", "status": "published"}
 
-    async def slow_review(region, uid, rid, rec):
+    async def slow_review(region, uid, rid, rec, **_):
         await review.asyncio.sleep(0.2)
         calls.append(rid)
         return [{"id": "a"}]
@@ -248,7 +172,7 @@ def test_count_region(store):
 
 
 def test_review_region_records_failures(store, monkeypatch):
-    async def boom(*_):
+    async def boom(*_, **__):
         raise ValueError("bad record")
 
     monkeypatch.setattr(review, "review_record", boom)
@@ -340,3 +264,28 @@ def test_review_on_submit(store, monkeypatch):
     FakeRef(store, f"{REC_PATH}/status").set("submitted")
     monkeypatch.setattr(review, "review_one", boom)
     assert not on_submit("pacific", "u1", "r1", "", "submitted")  # logged, not raised
+
+
+# ── Collection findings ─────────────────────────────────────────────────────────────────────
+
+
+def _collection_finding(fid):
+    return {"id": fid, "agent": "collection"}
+
+
+def test_review_one_passes_the_collection_index(store, monkeypatch):
+    index = {"doi:10.5072/c": {"policy": "open"}}
+    monkeypatch.setattr(review, "collection_index", lambda: index)
+    extra_findings.append(_collection_finding("c1"))
+    qa = review.review_one("pacific", "u1", "r1", FakeRef(store, REC_PATH).get())
+    assert collections_seen == [index]
+    assert [f["id"] for f in qa["findings"]] == ["a", "b", "c1"]  # after the library's
+
+
+def test_rejected_collection_finding_is_not_written_back(store):
+    ref = FakeRef(store, REC_PATH)
+    ref.set({**ref.get(), "qa": {"statuses": {"c1": {"status": "rejected"}}}})
+    extra_findings.append(_collection_finding("c1"))
+    qa = review.review_one("pacific", "u1", "r1", ref.get())
+    assert "c1" not in [f["id"] for f in qa["findings"]]
+    assert ref.get()["qa"]["statuses"]["c1"] == {"status": "rejected"}
