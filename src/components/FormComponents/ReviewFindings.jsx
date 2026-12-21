@@ -39,7 +39,6 @@ import {
   ExpandMore,
   FactCheck,
   InfoOutlined,
-  MailOutlined,
   Report,
   Update,
   WarningAmber,
@@ -240,17 +239,8 @@ export const entryLines = (entry, language = "en") =>
     })
     .filter(([, value]) => value != null && value !== "");
 
-const POLICY_LABEL = {
-  open: { en: "Open", fr: "Ouverte" },
-  byRequest: { en: "Needs approval", fr: "Sur approbation" },
-  closed: { en: "Closed", fr: "Fermée" },
-  unknown: { en: "Unknown policy", fr: "Politique inconnue" },
-};
-// The reviewer locates every Collection it finds, so no recordID means the link points nowhere
-const NOT_FOUND_LABEL = {
-  en: "Collection not found",
-  fr: "Collection introuvable",
-};
+// Membership policies the card knows; anything else (or none) is treated as unknown
+const POLICIES = ["open", "byRequest", "closed"];
 
 // The leaves a suggested patch would change: [[["distribution", "1", "url"], "https://…"], …]
 export const flattenPatch = (patch, path = []) =>
@@ -709,6 +699,7 @@ const FindingCard = ({
   onSetStatus,
   onNotify,
 }) => {
+  const { language } = useParams();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showEvidence, setShowEvidence] = useState(false);
@@ -718,7 +709,7 @@ const FindingCard = ({
   const collection = isCollection(f) ? f.collection : null;
   const policy =
     collection &&
-    (POLICY_LABEL[collection.policy] ? collection.policy : "unknown");
+    (POLICIES.includes(collection.policy) ? collection.policy : "unknown");
   // A closed Collection takes no new datasets, so its link can't be kept
   const canReject = policy !== "closed";
   // Once a removal is saved the link is gone: restoring the finding wouldn't bring it back
@@ -762,14 +753,6 @@ const FindingCard = ({
         )}
         <FieldPath>{f.field}</FieldPath>
       </Stack>
-      {collection && (
-        <Typography variant="body2" sx={{ fontWeight: 500, mt: 0.75 }}>
-          {collection.title} ·{" "}
-          <I18n
-            {...(collection.recordID ? POLICY_LABEL[policy] : NOT_FOUND_LABEL)}
-          />
-        </Typography>
-      )}
       <Typography
         sx={{ fontWeight: decided ? 400 : 500, mt: 0.75 }}
         color={decided ? "text.secondary" : "text.primary"}
@@ -852,33 +835,60 @@ const FindingCard = ({
       )}
 
       {canNotify && (
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          useFlexGap
-          sx={{ mt: 0.5, flexWrap: "wrap" }}
+        // One line of its own, so the first step on a Needs-approval card isn't missed. Styled
+        // like the form's other highlighted boxes (light grey, the region's colour for actions).
+        // When the custodian was last emailed is the button's tooltip; who sent what is in the window.
+        <Box
+          data-testid="notify-box"
+          sx={{
+            mt: 1,
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
+            pl: 1,
+            pr: 0.5,
+            py: 0.25,
+            bgcolor: "#00000015",
+            borderLeft: 4,
+            borderColor: "primary.main",
+          }}
         >
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<MailOutlined />}
-            onClick={() => setNotifying(true)}
-            sx={{ ml: -0.5, whiteSpace: "nowrap" }}
+          <InfoOutlined fontSize="small" color="primary" />
+          <Typography variant="body2" sx={{ flex: 1, fontWeight: 500 }}>
+            <I18n
+              en="Custodian approval needed"
+              fr="Approbation du dépositaire requise"
+            />
+          </Typography>
+          <Tooltip
+            describeChild
+            title={
+              sends.length
+                ? language === "fr"
+                  ? `Dernier courriel : ${formatWhen(sends[sends.length - 1].at, language)}`
+                  : `Last emailed ${formatWhen(sends[sends.length - 1].at, language)}`
+                : ""
+            }
           >
-            {sends.length ? (
-              <I18n en="Notify again" fr="Aviser de nouveau" />
-            ) : (
-              <I18n en="Notify custodian" fr="Aviser le dépositaire" />
-            )}
-          </Button>
+            <Button
+              size="small"
+              onClick={() => setNotifying(true)}
+              sx={{ whiteSpace: "nowrap", fontWeight: 600 }}
+            >
+              {sends.length ? (
+                <I18n en="Notify again" fr="Aviser de nouveau" />
+              ) : (
+                <I18n en="Notify" fr="Aviser" />
+              )}
+            </Button>
+          </Tooltip>
           <NotifyDialog
             open={notifying}
             onClose={() => setNotifying(false)}
             onNotify={onNotify}
             sends={sends}
           />
-        </Stack>
+        </Box>
       )}
 
       {rejecting ? (

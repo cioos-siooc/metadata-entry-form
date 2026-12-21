@@ -451,7 +451,7 @@ describe("entryLines", () => {
 });
 
 const notifyButton = () =>
-  screen.queryByRole("button", { name: /notify (custodian|again)/i });
+  screen.queryByRole("button", { name: /^notify( again)?$/i });
 const showResolved = () =>
   fireEvent.click(screen.getByRole("button", { name: /show resolved/i }));
 
@@ -460,37 +460,14 @@ describe("<ReviewFindings /> Collection findings", () => {
 
   // What the card offers for each policy; Notify only where a custodian must approve
   it.each([
-    [
-      "open",
-      "open Collection · Open",
-      ["Preview fix", "Ignore", "Reject"],
-      false,
-    ],
-    [
-      "byRequest",
-      "byRequest Collection · Needs approval",
-      ["Preview fix", "Ignore", "Reject"],
-      true,
-    ],
-    ["closed", "closed Collection · Closed", ["Preview fix", "Ignore"], false],
-    ["unknown", "unknown policy", ["Preview fix", "Ignore", "Reject"], false],
-  ])(
-    "a %s card shows its policy and buttons",
-    (policy, label, buttons, notify) => {
-      renderCollection(collectionFinding("x", policy));
-      expect(
-        screen.getByText(new RegExp(label.replace(/[·]/g, "."), "i")),
-      ).toBeTruthy();
-      expect(buttonNames()).toEqual(buttons); // never Go to field
-      expect(Boolean(notifyButton())).toBe(notify);
-    },
-  );
-
-  it("says when the linked Collection isn't in the form", () => {
-    const f = collectionFinding("x", "unknown");
-    delete f.collection.recordID;
-    renderCollection(f);
-    expect(screen.getByText(/collection not found/i)).toBeTruthy();
+    ["open", ["Preview fix", "Ignore", "Reject"], false],
+    ["byRequest", ["Preview fix", "Ignore", "Reject"], true],
+    ["closed", ["Preview fix", "Ignore"], false],
+    ["unknown", ["Preview fix", "Ignore", "Reject"], false],
+  ])("a %s card shows its buttons", (policy, buttons, notify) => {
+    renderCollection(collectionFinding("x", policy));
+    expect(buttonNames()).toEqual(buttons); // never Go to field
+    expect(Boolean(notifyButton())).toBe(notify);
   });
 
   it("previews removing each whole Collection link, then applies without writing a status", () => {
@@ -640,6 +617,11 @@ describe("Notify custodian", () => {
         notify: callable(),
       },
     );
+    // The card's box says when (in the button's tooltip), not who: that is in the window
+    expect(screen.getByTestId("notify-box").textContent).toMatch(
+      /custodian approval needed/i,
+    );
+    expect(notifyButton().getAttribute("title")).toMatch(/^last emailed /i);
     expect(screen.queryByText(/rev@cioos\.ca/)).toBeNull();
     expect(notifyButton().textContent).toBe("Notify again");
     fireEvent.click(notifyButton());
