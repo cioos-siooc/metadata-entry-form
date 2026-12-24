@@ -11,13 +11,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
-  Drawer,
   FormControlLabel,
   IconButton,
   LinearProgress,
   Link,
-  Paper,
+  ListItemText,
+  Menu,
+  MenuItem,
   Stack,
   Table,
   TableBody,
@@ -25,21 +25,25 @@ import {
   TableHead,
   TableRow,
   TextField,
-  Toolbar,
   Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { alpha } from "@mui/material/styles";
 import {
-  ChevronRight,
+  ArrowForward,
+  AutoFixHigh,
+  Check,
   Close,
   ErrorOutlineOutlined,
+  ExpandLess,
   ExpandMore,
   FactCheck,
   InfoOutlined,
+  PlayArrow,
+  Refresh,
   Report,
+  Undo,
   Update,
   WarningAmber,
 } from "@mui/icons-material";
@@ -56,8 +60,7 @@ import {
   qaSummary,
 } from "../RecordList/config";
 import tabs from "../../utils/tabs";
-
-export const DRAWER_WIDTH = 400;
+import { typographyTokens } from "../../theme/tokens";
 
 const severityRank = (s) => {
   const i = QA_SEVERITY_ORDER.indexOf(s);
@@ -145,7 +148,6 @@ export const findingTab = (f) => FIELD_TAB[fieldKey(f)] || "other";
 
 // Fields that share a section with another field's anchor (id="field-<key>" in the tabs)
 const FIELD_ANCHOR = {
-  dateEnd: "dateStart",
   verticalExtentMax: "verticalExtentMin",
   verticalExtentDirection: "verticalExtentMin",
   instruments: "platforms",
@@ -157,7 +159,7 @@ export const scrollToField = (key) => {
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.animate?.(
     [
-      { boxShadow: "0 0 0 3px #ffb300" },
+      { boxShadow: "0 0 0 3px var(--mui-palette-warning-main)" },
       { boxShadow: "0 0 0 3px transparent" },
     ],
     { duration: 2000 },
@@ -213,11 +215,15 @@ const DiffText = ({ from, to, side }) =>
           key={k}
           component={p.removed ? "del" : "ins"}
           sx={{
+            // theme.alpha over vars follows the active colour scheme (light or dark)
             bgcolor: (t) =>
-              alpha(t.palette[p.removed ? "error" : "success"].main, 0.18),
+              t.alpha(
+                (t.vars || t).palette[p.removed ? "error" : "success"].main,
+                0.18,
+              ),
             color: "text.primary",
             textDecoration: p.removed ? "line-through" : "none",
-            textDecorationColor: (t) => t.palette.error.main,
+            textDecorationColor: (t) => (t.vars || t).palette.error.main,
             borderRadius: 0.5,
             px: "1px",
           }}
@@ -231,7 +237,7 @@ const DiffText = ({ from, to, side }) =>
 
 const isText = (v) => typeof v === "string" && v !== "";
 
-// A reviewer's decision on a finding ({status, note?}); null clears it (Restore)
+// A reviewer's decision on a finding ({status, note?}); null clears it (Reopen)
 export const setFindingStatus = (region, userID, recordID, id, status) =>
   set(
     ref(
@@ -241,29 +247,45 @@ export const setFindingStatus = (region, userID, recordID, id, status) =>
     status,
   );
 
-const statusChip = {
-  applied: (
+// The two ways to dismiss a finding without changing the record, and what each one means
+const DISMISS = {
+  deferred: {
+    action: { en: "Leave as is", fr: "Laisser tel quel" },
+    done: { en: "Left as is", fr: "Laissé tel quel" },
+    hint: {
+      en: "It's a real issue, but the record stays as it is.",
+      fr: "Le problème est réel, mais la fiche reste telle quelle.",
+    },
+  },
+  rejected: {
+    action: { en: "Not an issue", fr: "Pas un problème" },
+    done: { en: "Not an issue", fr: "Pas un problème" },
+    hint: {
+      en: "The review got this wrong. Future reviews won't raise it again.",
+      fr: "La révision s'est trompée. Les prochaines révisions ne le signaleront plus.",
+    },
+  },
+};
+
+const statusChip = (status) =>
+  status === "applied" ? (
     <Chip
       size="small"
       color="success"
+      icon={<Check />}
       label={<I18n en="Applied" fr="Appliqué" />}
     />
-  ),
-  deferred: <Chip size="small" label={<I18n en="Ignored" fr="Ignoré" />} />,
-  rejected: <Chip size="small" label={<I18n en="Rejected" fr="Rejeté" />} />,
-};
-
-// A record path in a finding or a fix (data, so monospace)
-const FieldPath = ({ children, ...props }) => (
-  <Typography
-    variant="caption"
-    color="text.secondary"
-    {...props}
-    sx={{ fontFamily: "monospace", overflowWrap: "anywhere", ...props.sx }}
-  >
-    {children}
-  </Typography>
-);
+  ) : (
+    DISMISS[status] && (
+      <Chip
+        size="small"
+        variant="outlined"
+        label={
+          <I18n en={DISMISS[status].done.en} fr={DISMISS[status].done.fr} />
+        }
+      />
+    )
+  );
 
 const PreviewFix = ({ finding, record, onClose, onApply }) => {
   const fullScreen = useMediaQuery(useTheme().breakpoints.down("sm"));
@@ -277,7 +299,7 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
       aria-labelledby="preview-fix-title"
     >
       <DialogTitle id="preview-fix-title" sx={{ pb: 1 }}>
-        <I18n en="Suggested fix" fr="Correction suggérée" />
+        <I18n en="Apply this fix?" fr="Appliquer cette correction ?" />
       </DialogTitle>
       <DialogContent>
         {finding && (
@@ -290,10 +312,21 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
             sx={{ mb: 1 }}
           >
             <SeverityChip severity={finding.severity} />
-            <FieldPath>{finding.field}</FieldPath>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                fontFamily: typographyTokens.monoFontFamily,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {finding.field}
+            </Typography>
           </Stack>
         )}
-        <Typography sx={{ fontWeight: 500 }}>{finding?.description}</Typography>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {finding?.description}
+        </Typography>
         {finding?.recommendation && (
           <Typography variant="body2" color="text.secondary">
             {finding.recommendation}
@@ -331,7 +364,11 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
                 return (
                   <TableRow key={path.join(".")}>
                     <TableCell
-                      sx={{ fontFamily: "monospace", color: "text.secondary" }}
+                      sx={{
+                        fontFamily: typographyTokens.monoFontFamily,
+                        fontSize: "0.75rem",
+                        color: "text.secondary",
+                      }}
                     >
                       {path.join(" › ")}
                     </TableCell>
@@ -367,14 +404,21 @@ const PreviewFix = ({ finding, record, onClose, onApply }) => {
         <Button onClick={onClose}>
           <I18n en="Cancel" fr="Annuler" />
         </Button>
-        <Button variant="contained" onClick={onApply}>
-          <I18n en="Apply" fr="Appliquer" />
+        <Button
+          variant="contained"
+          startIcon={<AutoFixHigh />}
+          onClick={onApply}
+        >
+          <I18n en="Apply fix" fr="Appliquer la correction" />
         </Button>
       </DialogActions>
     </Dialog>
   );
 };
 
+// One finding: what's wrong, then one row of actions. Fixing comes first (apply the
+// suggestion, or go to the field); the two ways to dismiss it sit in a menu that says
+// what each one means.
 const FindingCard = ({
   f,
   status,
@@ -383,23 +427,208 @@ const FindingCard = ({
   onPreview,
   onSetStatus,
 }) => {
+  const [menuAnchor, setMenuAnchor] = useState(null);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showEvidence, setShowEvidence] = useState(false);
   const tab = findingTab(f);
-  const decided = Boolean(status || pending);
+  const resolved = Boolean(status || pending);
+  const hasFix = Boolean(f.suggested) && !resolved;
+
+  const goToField = tab !== "other" && (
+    <Button
+      size="small"
+      variant={hasFix ? "text" : "outlined"}
+      endIcon={<ArrowForward />}
+      onClick={() => onGoToTab?.(tab, fieldKey(f))}
+    >
+      <I18n en="Go to field" fr="Aller au champ" />
+    </Button>
+  );
+
+  const dismissItem = (kind, onClick) => (
+    <MenuItem
+      onClick={() => {
+        setMenuAnchor(null);
+        onClick();
+      }}
+      sx={{ whiteSpace: "normal", alignItems: "flex-start" }}
+    >
+      <ListItemText
+        primary={
+          <I18n en={DISMISS[kind].action.en} fr={DISMISS[kind].action.fr} />
+        }
+        secondary={
+          <I18n en={DISMISS[kind].hint.en} fr={DISMISS[kind].hint.fr} />
+        }
+      />
+    </MenuItem>
+  );
+
   const reject = () => {
     onSetStatus({ status: "rejected", note });
     setRejecting(false);
   };
 
+  let actions;
+  if (rejecting) {
+    // A form, so Enter confirms; Escape cancels
+    actions = (
+      <Box
+        component="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          reject();
+        }}
+        sx={{ mt: 1 }}
+      >
+        <Typography variant="caption" color="text.secondary" component="p">
+          <I18n en={DISMISS.rejected.hint.en} fr={DISMISS.rejected.hint.fr} />
+        </Typography>
+        <TextField
+          size="small"
+          fullWidth
+          autoFocus
+          label={<I18n en="Why? (optional)" fr="Pourquoi ? (facultatif)" />}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setRejecting(false)}
+          sx={{ mt: 1 }}
+        />
+        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+          <Button size="small" variant="contained" type="submit">
+            <I18n
+              en="Mark as not an issue"
+              fr="Marquer comme pas un problème"
+            />
+          </Button>
+          <Button size="small" onClick={() => setRejecting(false)}>
+            <I18n en="Cancel" fr="Annuler" />
+          </Button>
+        </Stack>
+      </Box>
+    );
+  } else {
+    actions = (
+      <Stack
+        direction="row"
+        spacing={0.5}
+        alignItems="center"
+        flexWrap="wrap"
+        useFlexGap
+        sx={{ mt: 1 }}
+      >
+        {hasFix && (
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<AutoFixHigh />}
+            onClick={onPreview}
+          >
+            <I18n en="Apply fix…" fr="Appliquer la correction…" />
+          </Button>
+        )}
+        {goToField}
+        <Box sx={{ flexGrow: 1 }} />
+        {resolved ? (
+          !pending && (
+            <Button
+              size="small"
+              color="inherit"
+              sx={{ color: "text.secondary" }}
+              startIcon={<Undo />}
+              onClick={() => onSetStatus(null)}
+            >
+              <I18n en="Reopen" fr="Rouvrir" />
+            </Button>
+          )
+        ) : (
+          <>
+            <Button
+              size="small"
+              color="inherit"
+              sx={{ color: "text.secondary" }}
+              endIcon={<ExpandMore />}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(menuAnchor)}
+              onClick={(e) => setMenuAnchor(e.currentTarget)}
+            >
+              <I18n en="Dismiss" fr="Écarter" />
+            </Button>
+            <Menu
+              anchorEl={menuAnchor}
+              open={Boolean(menuAnchor)}
+              onClose={() => setMenuAnchor(null)}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: "top", horizontal: "right" }}
+              slotProps={{ paper: { sx: { maxWidth: 300 } } }}
+            >
+              {dismissItem("deferred", () =>
+                onSetStatus({ status: "deferred" }),
+              )}
+              {dismissItem("rejected", () => setRejecting(true))}
+            </Menu>
+          </>
+        )}
+      </Stack>
+    );
+  }
+
+  const meta = !resolved &&
+    (f.evidence || f.confidence > 0 || f.source === "ckan") && (
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        component="div"
+        sx={{ mt: 0.5 }}
+      >
+        {[
+          f.confidence > 0 && (
+            <React.Fragment key="confidence">
+              <I18n en="Confidence" fr="Confiance" />{" "}
+              {Math.round(f.confidence * 100)}%
+            </React.Fragment>
+          ),
+          f.source === "ckan" && (
+            <I18n
+              key="ckan"
+              en="Found in the catalogue (CKAN)"
+              fr="Trouvé dans le catalogue (CKAN)"
+            />
+          ),
+          f.evidence && (
+            <Link
+              key="evidence"
+              component="button"
+              variant="caption"
+              aria-expanded={showEvidence}
+              onClick={() => setShowEvidence(!showEvidence)}
+              sx={{ verticalAlign: "baseline" }}
+            >
+              {showEvidence ? (
+                <I18n en="Hide evidence" fr="Masquer les preuves" />
+              ) : (
+                <I18n en="Show evidence" fr="Voir les preuves" />
+              )}
+            </Link>
+          ),
+        ]
+          .filter(Boolean)
+          .flatMap((el, i) => (i ? [" · ", el] : [el]))}
+      </Typography>
+    );
+
   return (
     <Box
       component="li"
       sx={{
-        py: 1.5,
         listStyle: "none",
-        "& + li": { borderTop: 1, borderColor: "divider" },
+        px: 1.5,
+        py: 1.25,
+        border: 1,
+        borderColor: "divider",
+        borderRadius: 1.5,
+        bgcolor: resolved ? "background.subtle" : "background.paper",
       }}
     >
       <Stack
@@ -418,71 +647,34 @@ const FindingCard = ({
             label={<I18n en="Applied, unsaved" fr="Appliqué, non enregistré" />}
           />
         ) : (
-          statusChip[status]
+          statusChip(status)
         )}
-        <FieldPath>{f.field}</FieldPath>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{
+            wordBreak: "break-all",
+            fontFamily: typographyTokens.monoFontFamily,
+          }}
+        >
+          {f.field}
+        </Typography>
       </Stack>
-      <Typography
-        sx={{ fontWeight: decided ? 400 : 500, mt: 0.75 }}
-        color={decided ? "text.secondary" : "text.primary"}
-      >
+      <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.75 }}>
         {f.description}
       </Typography>
-      {f.recommendation && (
+      {f.recommendation && !resolved && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
           {f.recommendation}
         </Typography>
       )}
       {f.note && (
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          component="div"
-          sx={{ mt: 0.5 }}
-        >
-          <I18n en="Reviewer note:" fr="Note du réviseur :" /> {f.note}
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+          <I18n en="Why:" fr="Pourquoi :" /> {f.note}
         </Typography>
       )}
-      {(f.confidence > 0 || f.source === "ckan" || f.evidence) && (
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="baseline"
-          flexWrap="wrap"
-          useFlexGap
-          sx={{ mt: 0.5 }}
-        >
-          {f.confidence > 0 && (
-            <Typography variant="caption" color="text.secondary">
-              <I18n en="Confidence" fr="Confiance" />{" "}
-              {Math.round(f.confidence * 100)}%
-            </Typography>
-          )}
-          {f.source === "ckan" && (
-            <Typography variant="caption" color="text.secondary">
-              <I18n
-                en="Found in the catalogue (CKAN)"
-                fr="Trouvé dans le catalogue (CKAN)"
-              />
-            </Typography>
-          )}
-          {f.evidence && (
-            <Link
-              component="button"
-              variant="caption"
-              aria-expanded={showEvidence}
-              onClick={() => setShowEvidence(!showEvidence)}
-            >
-              {showEvidence ? (
-                <I18n en="Hide evidence" fr="Masquer les preuves" />
-              ) : (
-                <I18n en="Show evidence" fr="Voir les preuves" />
-              )}
-            </Link>
-          )}
-        </Stack>
-      )}
-      {f.evidence && (
+      {meta}
+      {f.evidence && !resolved && (
         <Collapse in={showEvidence}>
           <Typography
             variant="body2"
@@ -502,117 +694,112 @@ const FindingCard = ({
           </Typography>
         </Collapse>
       )}
-
-      {rejecting ? (
-        <Box
-          component="form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            reject();
-          }}
-          sx={{ mt: 1.5 }}
-        >
-          <TextField
-            size="small"
-            fullWidth
-            autoFocus
-            label={<I18n en="Note (optional)" fr="Note (facultative)" />}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setRejecting(false)}
-          />
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-            <Button
-              size="small"
-              type="submit"
-              variant="contained"
-              color="error"
-            >
-              <I18n en="Confirm reject" fr="Confirmer le rejet" />
-            </Button>
-            <Button
-              size="small"
-              variant="text"
-              onClick={() => setRejecting(false)}
-            >
-              <I18n en="Cancel" fr="Annuler" />
-            </Button>
-          </Stack>
-        </Box>
-      ) : (
-        <Stack
-          direction="row"
-          spacing={1}
-          flexWrap="wrap"
-          useFlexGap
-          sx={{ mt: 1 }}
-        >
-          {!decided && f.suggested && (
-            <Button size="small" variant="contained" onClick={onPreview}>
-              <I18n en="Preview fix" fr="Voir la correction" />
-            </Button>
-          )}
-          {tab !== "other" && (
-            <Button
-              size="small"
-              variant={!decided && f.suggested ? "text" : "outlined"}
-              onClick={() => onGoToTab?.(tab, fieldKey(f))}
-            >
-              <I18n en="Go to field" fr="Aller au champ" />
-            </Button>
-          )}
-          {status && !pending && (
-            <Button
-              size="small"
-              variant="text"
-              onClick={() => onSetStatus(null)}
-            >
-              <I18n en="Restore" fr="Restaurer" />
-            </Button>
-          )}
-          {!decided && (
-            <>
-              <Button
-                size="small"
-                variant="text"
-                color="inherit"
-                onClick={() => onSetStatus({ status: "deferred" })}
-              >
-                <I18n en="Ignore" fr="Ignorer" />
-              </Button>
-              <Button
-                size="small"
-                variant="text"
-                color="error"
-                onClick={() => setRejecting(true)}
-              >
-                <I18n en="Reject" fr="Rejeter" />
-              </Button>
-            </>
-          )}
-        </Stack>
-      )}
+      {actions}
     </Box>
   );
 };
 
-// Automated review (cioos-metadata-reviewer) of one record: a summary bar in the form header
-// and a drawer with the findings. Reviewers/admins only: the parent hides it from everyone
-// else, and review_record rejects other callers anyway.
-const ReviewFindings = ({
+// Automated review (cioos-metadata-reviewer) of one record, for the FormShell layout:
+// useRunReview (shared by both pieces), ReviewButton in the form header, and ReviewPanel
+// beside the form. Reviewers/admins only: the parent hides them from everyone else, and
+// review_record rejects other callers anyway.
+export const useRunReview = () => {
+  const { reviewRecord } = useContext(UserContext);
+  const { region, userID, recordID } = useParams();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const run = async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      // The function writes qa; the form's record listener picks it up.
+      await reviewRecord({ region, userID, recordID });
+    } catch {
+      setError(true);
+    }
+    setLoading(false);
+  };
+  return { loading, error, run, canRun: Boolean(recordID) };
+};
+
+// Header toggle: open-finding count coloured by the worst severity, plus an outdated mark
+export const ReviewButton = ({ record, open, onToggle, loading }) => {
+  const summary = qaSummary(record.qa, record.created);
+  const breakdown = summary
+    ? Object.entries(summary.bySeverity).map(([sev, n]) => (
+        <div key={sev}>
+          {n}{" "}
+          <I18n
+            en={severityLabel[sev]?.en || sev}
+            fr={severityLabel[sev]?.fr || sev}
+          />
+        </div>
+      ))
+    : null;
+  return (
+    <Tooltip
+      title={
+        !summary ? (
+          <I18n en="Not reviewed yet" fr="Pas encore révisée" />
+        ) : (
+          <>
+            {breakdown.length ? (
+              breakdown
+            ) : (
+              <I18n en="No open issues" fr="Aucun problème ouvert" />
+            )}
+            {summary.outdated && (
+              <div>
+                <I18n
+                  en="Outdated: saved since the review"
+                  fr="Périmée : enregistrée depuis la révision"
+                />
+              </div>
+            )}
+          </>
+        )
+      }
+    >
+      <Button
+        variant={open ? "contained" : "outlined"}
+        color="inherit"
+        onClick={onToggle}
+        aria-pressed={open}
+        startIcon={loading ? <CircularProgress size={16} /> : <FactCheck />}
+        endIcon={summary?.outdated ? <Update color="warning" /> : null}
+        sx={{ borderColor: "divider" }}
+      >
+        <I18n en="Review" fr="Révision" />
+        {summary && (
+          <Chip
+            size="small"
+            label={summary.count}
+            color={
+              summary.count
+                ? QA_SEVERITY_COLOR[summary.worst] || "default"
+                : "success"
+            }
+            sx={{ ml: 1, height: 20 }}
+          />
+        )}
+      </Button>
+    </Tooltip>
+  );
+};
+
+export const ReviewPanel = ({
   record,
   unsaved,
+  loading,
+  error,
+  onRun,
+  canRun = true,
   onApplySuggested,
   pendingApplied = [],
   onGoToTab,
-  open,
-  onOpenChange,
+  onClose,
 }) => {
-  const { reviewRecord } = useContext(UserContext);
   const { region, userID, recordID, language } = useParams();
-  const wide = useMediaQuery(useTheme().breakpoints.up("md"));
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
   const [preview, setPreview] = useState(null); // finding
   const [showResolved, setShowResolved] = useState(false);
 
@@ -629,158 +816,83 @@ const ReviewFindings = ({
     .map((tab) => [tab, active.filter((f) => findingTab(f) === tab)])
     .filter(([, list]) => list.length);
 
-  const runReview = async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      // The function writes qa; the form's record listener picks it up.
-      await reviewRecord({ region, userID, recordID });
-    } catch {
-      setError(true);
-    }
-    setLoading(false);
-  };
-
-  const setStatus = (id, status) =>
-    setFindingStatus(region, userID, recordID, id, status);
   const card = (f) => (
     <FindingCard
       key={f.id}
       f={{ ...f, note: statuses[f.id]?.note }}
       status={statuses[f.id]?.status}
       pending={pendingApplied.includes(f.id)}
-      onGoToTab={(tab, key) => {
-        onGoToTab?.(tab, key);
-        if (!wide) onOpenChange(false); // the drawer covers the form on small screens
-      }}
+      onGoToTab={onGoToTab}
       onPreview={() => setPreview(f)}
-      onSetStatus={(s) => setStatus(f.id, s)}
+      onSetStatus={(s) => setFindingStatus(region, userID, recordID, f.id, s)}
     />
   );
 
-  // The next thing to do gets the filled button: run a first review, otherwise open the
-  // findings while some are open. Re-running is secondary.
-  const hasOpen = summary?.count > 0;
-  const runButton = (
-    <Tooltip
-      title={
-        unsaved ? (
-          <I18n
-            en="Save the record before running the review."
-            fr="Enregistrez la fiche avant de lancer la révision."
-          />
-        ) : (
-          ""
-        )
-      }
-    >
-      <span>
-        <Button
-          size="small"
-          variant={qa.generated ? "outlined" : "contained"}
-          onClick={runReview}
-          disabled={unsaved || !recordID || loading}
-          startIcon={
-            loading ? <CircularProgress size={16} color="inherit" /> : null
-          }
-        >
-          {loading ? (
-            <I18n en="Reviewing…" fr="Révision…" />
-          ) : qa.generated ? (
-            <I18n en="Re-run review" fr="Relancer la révision" />
-          ) : (
-            <I18n en="Run review" fr="Lancer la révision" />
-          )}
-        </Button>
-      </span>
-    </Tooltip>
-  );
-  const reviewedAt = qa.generated && (
-    <Typography variant="caption" color="text.secondary">
-      <I18n en="Reviewed" fr="Révisée le" />{" "}
-      <time dateTime={qa.generated}>{formatWhen(qa.generated, language)}</time>
-    </Typography>
-  );
-  const sectionLabel = {
-    variant: "overline",
-    component: "h3",
-    color: "text.secondary",
-    sx: { display: "block", lineHeight: 2, mt: 2, fontWeight: 600 },
-  };
-
   return (
-    <>
-      <Paper variant="outlined" sx={{ px: 2, py: 1.25 }}>
+    <Box>
+      <Stack direction="row" alignItems="center" sx={{ px: 2, pt: 1.5 }}>
+        <Typography
+          variant="h6"
+          component="h2"
+          sx={{ flexGrow: 1, fontSize: "1.0625rem", fontWeight: 600 }}
+        >
+          <I18n en="Automated review" fr="Révision automatisée" />
+        </Typography>
+        <IconButton
+          aria-label={language === "fr" ? "Fermer" : "Close"}
+          size="small"
+          onClick={onClose}
+        >
+          <Close />
+        </IconButton>
+      </Stack>
+      {loading && <LinearProgress />}
+      <Box sx={{ px: 2, pb: 2 }}>
         <Stack
           direction="row"
           spacing={1}
           alignItems="center"
           flexWrap="wrap"
           useFlexGap
+          sx={{ mt: 1 }}
         >
-          <FactCheck fontSize="small" color="action" />
-          <Typography sx={{ fontWeight: 500, mr: 0.5 }}>
-            <I18n en="Automated review" fr="Révision automatisée" />
-          </Typography>
-          {!summary && (
-            <Typography variant="body2" color="text.secondary">
-              <I18n en="Not reviewed yet" fr="Pas encore révisée" />
-            </Typography>
-          )}
-          {summary && summary.count === 0 && (
-            <Chip
-              size="small"
-              color="success"
-              variant="outlined"
-              label={<I18n en="No open issues" fr="Aucun problème ouvert" />}
-            />
-          )}
-          {summary &&
-            Object.entries(summary.bySeverity).map(([sev, n]) => (
-              <SeverityChip key={sev} severity={sev} count={n} />
-            ))}
-          {summary?.outdated && (
-            <Tooltip
-              title={
+          <Tooltip
+            title={
+              unsaved ? (
                 <I18n
-                  en="The record was saved after this review. Re-run it to check the latest version."
-                  fr="La fiche a été enregistrée après cette révision. Relancez-la pour vérifier la dernière version."
+                  en="Save the record before running the review."
+                  fr="Enregistrez la fiche avant de lancer la révision."
                 />
-              }
-            >
-              <Chip
+              ) : (
+                ""
+              )
+            }
+          >
+            <span>
+              <Button
                 size="small"
                 variant="outlined"
-                color="warning"
-                icon={<Update />}
-                label={<I18n en="Outdated" fr="Périmée" />}
-              />
-            </Tooltip>
-          )}
-          <Box sx={{ flexGrow: 1 }} />
-          {reviewedAt}
-          {runButton}
+                startIcon={qa.generated ? <Refresh /> : <PlayArrow />}
+                onClick={onRun}
+                disabled={unsaved || !canRun || loading}
+              >
+                {loading ? (
+                  <I18n en="Reviewing…" fr="Révision…" />
+                ) : qa.generated ? (
+                  <I18n en="Re-run review" fr="Relancer la révision" />
+                ) : (
+                  <I18n en="Run review" fr="Lancer la révision" />
+                )}
+              </Button>
+            </span>
+          </Tooltip>
           {qa.generated && (
-            <Button
-              size="small"
-              variant={hasOpen && !open ? "contained" : "text"}
-              endIcon={
-                <ChevronRight
-                  sx={{
-                    transition: "transform 150ms ease-out",
-                    transform: open ? "rotate(180deg)" : "none",
-                  }}
-                />
-              }
-              aria-expanded={open}
-              onClick={() => onOpenChange(!open)}
-            >
-              {open ? (
-                <I18n en="Hide findings" fr="Masquer les constats" />
-              ) : (
-                <I18n en="View findings" fr="Voir les constats" />
-              )}
-            </Button>
+            <Typography variant="caption" color="text.secondary">
+              <I18n en="Last run" fr="Dernière révision" />{" "}
+              <time dateTime={qa.generated}>
+                {formatWhen(qa.generated, language)}
+              </time>
+            </Typography>
           )}
         </Stack>
         {loading && (
@@ -797,17 +909,39 @@ const ReviewFindings = ({
             />
           </Typography>
         )}
+        {summary && (summary.count > 0 || summary.outdated) && (
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ mt: 1.5 }}
+          >
+            {Object.entries(summary.bySeverity).map(([sev, n]) => (
+              <SeverityChip key={sev} severity={sev} count={n} />
+            ))}
+            {summary.outdated && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color="warning"
+                icon={<Update />}
+                label={<I18n en="Outdated" fr="Périmée" />}
+              />
+            )}
+          </Stack>
+        )}
         {error && (
           <Alert
             severity="error"
-            sx={{ mt: 1 }}
+            sx={{ mt: 1.5 }}
             action={
               <Button
                 size="small"
-                variant="text"
                 color="inherit"
-                onClick={runReview}
-                disabled={unsaved}
+                onClick={onRun}
+                disabled={unsaved || !canRun || loading}
               >
                 <I18n en="Try again" fr="Réessayer" />
               </Button>
@@ -819,137 +953,66 @@ const ReviewFindings = ({
             />
           </Alert>
         )}
-      </Paper>
-
-      <Drawer
-        anchor="right"
-        variant={wide ? "persistent" : "temporary"}
-        open={open}
-        onClose={() => onOpenChange(false)}
-        PaperProps={{ "aria-labelledby": "review-drawer-title" }}
-        sx={{
-          "& .MuiDrawer-paper": { width: { xs: "100%", md: DRAWER_WIDTH } },
-        }}
-      >
-        {wide && <Toolbar /> /* the app bar sits above drawers */}
-        <Box
-          sx={{
-            px: 2,
-            pt: 1.5,
-            pb: 1.5,
-            borderBottom: 1,
-            borderColor: "divider",
-          }}
-        >
-          <Stack direction="row" alignItems="center">
+        {summary?.outdated && (
+          <Alert
+            severity="warning"
+            icon={<Update fontSize="inherit" />}
+            sx={{ mt: 1.5 }}
+          >
+            <I18n
+              en="The record changed since this review. Re-run it to check the latest version."
+              fr="La fiche a changé depuis cette révision. Relancez-la pour vérifier la dernière version."
+            />
+          </Alert>
+        )}
+        {!qa.generated && !loading && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+            <I18n
+              en="Not reviewed yet. The review checks the saved record and lists issues by section."
+              fr="Pas encore révisée. La révision vérifie la fiche enregistrée et liste les problèmes par section."
+            />
+          </Typography>
+        )}
+        {qa.generated && active.length === 0 && (
+          <Alert severity="success" sx={{ mt: 1.5 }}>
+            <I18n en="No open issues." fr="Aucun problème ouvert." />
+          </Alert>
+        )}
+        {groups.map(([tab, list]) => (
+          <Box key={tab} component="section" sx={{ mt: 2 }}>
             <Typography
-              id="review-drawer-title"
-              variant="h6"
-              component="h2"
-              sx={{ flexGrow: 1 }}
+              variant="overline"
+              component="h3"
+              color="text.secondary"
+              sx={{ display: "block", mb: 0.5, lineHeight: 1.6 }}
             >
-              <I18n en="Automated review" fr="Révision automatisée" />
+              <I18n en={TAB_LABEL[tab].en} fr={TAB_LABEL[tab].fr} /> (
+              {list.length})
             </Typography>
-            <IconButton
-              edge="end"
-              aria-label={language === "fr" ? "Fermer" : "Close"}
-              onClick={() => onOpenChange(false)}
-            >
-              <Close />
-            </IconButton>
-          </Stack>
-          {qa.generated && (
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              flexWrap="wrap"
-              useFlexGap
-            >
-              {summary &&
-                Object.entries(summary.bySeverity).map(([sev, n]) => (
-                  <SeverityChip key={sev} severity={sev} count={n} />
-                ))}
-              {reviewedAt}
+            <Stack component="ul" spacing={1} sx={{ m: 0, p: 0 }}>
+              {list.map(card)}
             </Stack>
-          )}
-        </Box>
-        {loading && <LinearProgress />}
-        <Box sx={{ px: 2, pb: 3, overflowY: "auto" }}>
-          {summary?.outdated && (
-            <Alert
-              severity="warning"
-              icon={<Update fontSize="inherit" />}
-              sx={{ mt: 2 }}
+          </Box>
+        ))}
+        {resolved.length > 0 && (
+          <Box sx={{ mt: 2, pt: 1, borderTop: 1, borderColor: "divider" }}>
+            <Button
+              size="small"
+              color="inherit"
+              aria-expanded={showResolved}
+              endIcon={showResolved ? <ExpandLess /> : <ExpandMore />}
+              onClick={() => setShowResolved(!showResolved)}
             >
-              <I18n
-                en="The record changed since this review. Re-run it to check the latest version."
-                fr="La fiche a changé depuis cette révision. Relancez-la pour vérifier la dernière version."
-              />
-            </Alert>
-          )}
-          {!qa.generated ? (
-            <Box sx={{ mt: 2 }}>
-              <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-                <I18n
-                  en="This record hasn't been reviewed yet."
-                  fr="Cette fiche n'a pas encore été révisée."
-                />
-              </Typography>
-              {runButton}
-            </Box>
-          ) : (
-            active.length === 0 && (
-              <Alert severity="success" sx={{ mt: 2 }}>
-                <I18n en="No open issues." fr="Aucun problème ouvert." />
-              </Alert>
-            )
-          )}
-          {groups.map(([tab, list]) => (
-            <Box component="section" key={tab}>
-              <Typography {...sectionLabel}>
-                <I18n en={TAB_LABEL[tab].en} fr={TAB_LABEL[tab].fr} /> (
-                {list.length})
-              </Typography>
-              <Box component="ul" sx={{ m: 0, p: 0 }}>
-                {list.map(card)}
-              </Box>
-              <Divider />
-            </Box>
-          ))}
-          {resolved.length > 0 && (
-            <Box sx={{ mt: 2 }}>
-              <Button
-                size="small"
-                variant="text"
-                color="inherit"
-                aria-expanded={showResolved}
-                endIcon={
-                  <ExpandMore
-                    sx={{
-                      transition: "transform 150ms ease-out",
-                      transform: showResolved ? "rotate(180deg)" : "none",
-                    }}
-                  />
-                }
-                onClick={() => setShowResolved(!showResolved)}
-              >
-                {showResolved ? (
-                  <I18n en="Hide resolved" fr="Masquer les résolus" />
-                ) : (
-                  <I18n en="Show resolved" fr="Voir les résolus" />
-                )}{" "}
-                ({resolved.length})
-              </Button>
-              <Collapse in={showResolved} unmountOnExit>
-                <Box component="ul" sx={{ m: 0, p: 0 }}>
-                  {resolved.map(card)}
-                </Box>
-              </Collapse>
-            </Box>
-          )}
-        </Box>
-      </Drawer>
+              <I18n en="Resolved" fr="Résolus" /> ({resolved.length})
+            </Button>
+            <Collapse in={showResolved} unmountOnExit>
+              <Stack component="ul" spacing={1} sx={{ m: 0, mt: 1, p: 0 }}>
+                {resolved.map(card)}
+              </Stack>
+            </Collapse>
+          </Box>
+        )}
+      </Box>
 
       <PreviewFix
         finding={preview}
@@ -960,7 +1023,7 @@ const ReviewFindings = ({
           setPreview(null);
         }}
       />
-    </>
+    </Box>
   );
 };
 
@@ -1072,7 +1135,10 @@ export const ReviewRegion = ({ onError }) => {
           onClick={() => askToStart()}
           disabled={Boolean(run) || counting}
         >
-          <I18n en="Review all" fr="Tout réviser" />
+          <I18n
+            en="Run automated review on all records"
+            fr="Lancer la révision automatisée sur tous"
+          />
         </Button>
         {run && (
           <Stack
@@ -1218,7 +1284,10 @@ export const ReviewRegion = ({ onError }) => {
         fullWidth
       >
         <DialogTitle>
-          <I18n en="Review all records" fr="Réviser toutes les fiches" />
+          <I18n
+            en="Run automated review on all records?"
+            fr="Lancer la révision automatisée sur toutes les fiches ?"
+          />
         </DialogTitle>
         <DialogContent>
           {confirm && (
@@ -1271,12 +1340,10 @@ export const ReviewRegion = ({ onError }) => {
               counting ? <CircularProgress size={16} color="inherit" /> : null
             }
           >
-            <I18n en="Start" fr="Lancer" />
+            <I18n en="Start review" fr="Lancer la révision" />
           </Button>
         </DialogActions>
       </Dialog>
     </Stack>
   );
 };
-
-export default ReviewFindings;

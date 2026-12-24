@@ -36,7 +36,8 @@ const renderAs = (userID, context = {}) =>
     </UserContext.Provider>,
   );
 
-const submitButton = () => screen.queryByRole("button", { name: /^submit$/i });
+const submitButton = () =>
+  screen.queryByRole("button", { name: /^submit for review$/i });
 
 describe("SubmitTab submit button (#578)", () => {
   it("shows for the owner", () => {

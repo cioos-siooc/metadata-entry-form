@@ -11,7 +11,8 @@ vi.mock("../../../utils/validate", async (importOriginal) => ({
   recordIsValid: () => true,
 }));
 
-const openPublishingMenu = async (status) => {
+// Workflow actions (submit, publish, return to draft) sit at the top level of the menu
+const openMenu = async (status) => {
   const user = userEvent.setup();
   render(
     <UserContext.Provider value={{}}>
@@ -27,22 +28,21 @@ const openPublishingMenu = async (status) => {
     </UserContext.Provider>,
   );
   await user.click(screen.getByRole("button"));
-  await user.click(screen.getByText("Publishing"));
 };
 
 describe("RecordActions with reviewerConfig (#578)", () => {
   it("offers Submit for review on a draft", async () => {
-    await openPublishingMenu("");
+    await openMenu("");
     expect(screen.getByText("Submit for review")).toBeInTheDocument();
   });
 
   it("shows exactly one Return to draft on a submitted record", async () => {
-    await openPublishingMenu("submitted");
+    await openMenu("submitted");
     expect(screen.getAllByText("Return to draft")).toHaveLength(1);
   });
 
   it("shows no Return to draft on a published record", async () => {
-    await openPublishingMenu("published");
+    await openMenu("published");
     expect(screen.queryByText("Return to draft")).not.toBeInTheDocument();
   });
 });

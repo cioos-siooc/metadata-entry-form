@@ -19,7 +19,10 @@ const regions = {
       fr: "Le CIOOS Pacifique intègre les données de la côte ouest du Canada, de l'entrée Dixon au détroit de Juan de Fuca.",
     },
     showInRegionSelector: true,
-    logo: { en: "cioos-pacific-en.png", fr: "cioos-pacific-fr.png" },
+    logo: { en: "cioos-pacific-en.svg", fr: "cioos-pacific-fr.svg" },
+    // Show the logo flat white on the header block instead of on a white
+    // plate. Needs artwork on a transparent background.
+    monochromeLogo: true,
   },
 
   stlaurent: {
@@ -45,12 +48,18 @@ const regions = {
     },
     showInRegionSelector: true,
     logo: { en: "cioos-stlaurent-en.png", fr: "cioos-stlaurent-fr.png" },
+    // Light artwork for the coloured header block (see monochromeLogo).
+    logoOnColor: {
+      en: "cioos-stlaurent-white-en.svg",
+      fr: "cioos-stlaurent-white-fr.svg",
+    },
+    monochromeLogo: true,
   },
   atlantic: {
     title: { en: "CIOOS Atlantic", fr: "SIOOC Atlantique" },
     titleFrPossessive: "du SIOOC Atlantique",
     catalogueTitle: {
-      fr: "Catalogue de données du SIOOC du Atlantic",
+      fr: "Catalogue de données du SIOOC Atlantique",
       en: "CIOOS Atlantic Data Catalogue",
     },
     colors: { primary: "#19222b", secondary: "#e55162" },
@@ -65,13 +74,14 @@ const regions = {
       fr: "Le CIOOS Atlantique intègre les données de la côte est du Canada, du Labrador à la baie de Fundy.",
     },
     showInRegionSelector: true,
-    logo: { en: "cioos-atlantic-en.png", fr: "cioos-atlantic-fr.png" },
+    logo: { en: "cioos-atlantic-en.svg", fr: "cioos-atlantic-fr.svg" },
+    monochromeLogo: true,
   },
   amundsen: {
     title: { en: "Amundsen Science", fr: "Amundsen Science" },
-    titleFrPossessive: "de Amundsen Science",
+    titleFrPossessive: "d'Amundsen Science",
     catalogueTitle: {
-      fr: "Catalogue de données de Amundsen Science",
+      fr: "Catalogue de données d'Amundsen Science",
       en: "Amundsen Science Data Catalogue",
     },
     colors: { primary: "#E31837", secondary: "#77777A" },
@@ -87,6 +97,7 @@ const regions = {
     },
     showInRegionSelector: true,
     logo: { en: "cioos-amundsen-en.png", fr: "cioos-amundsen-fr.png" },
+    monochromeLogo: true,
   },
   canwin: {
     title: {
@@ -112,6 +123,7 @@ const regions = {
     },
     showInRegionSelector: false,
     logo: { en: "cioos-canwin-en.png", fr: "cioos-canwin-fr.png" },
+    monochromeLogo: true,
   },
   test: {
     title: { en: "Test", fr: "Test" },
@@ -129,18 +141,33 @@ const regions = {
     introPageText: { en: "This is a test region", fr: "" },
     showInRegionSelector: false,
     logo: { en: "cioos-en.png", fr: "cioos-fr.png" },
+    monochromeLogo: true,
   },
 };
 
-// Helper to get logo path by language with graceful fallbacks
-// getRegionLogo resolves the bilingual logo file path. Regions may omit one language; it will fall back to the other.
-export function getRegionLogo(regionId, language = "en") {
+// The region's logo file path in the page's language. Regions may omit one
+// language; it falls back to the other. `onColor` asks for the light artwork
+// drawn for a coloured background (`logoOnColor`), when the region has one.
+export function getRegionLogo(
+  regionId,
+  language = "en",
+  { onColor = false } = {},
+) {
   const r = regions[regionId];
   if (!r) return null;
-  const logoObj = r.logo || {};
+  const logoObj = (onColor && r.logoOnColor) || r.logo || {};
   const file = logoObj[language] || logoObj.en || logoObj.fr;
   if (!file) return null;
   return `${import.meta.env.BASE_URL}${file}`;
+}
+
+// The national CIOOS logo in the page's language.
+const nationalLogos = {
+  en: new URL("./static/cioos-national-en.png", import.meta.url).href,
+  fr: new URL("./static/cioos-national-fr.png", import.meta.url).href,
+};
+export function getNationalLogo(language = "en") {
+  return nationalLogos[language] || nationalLogos.en;
 }
 
 export default regions;
