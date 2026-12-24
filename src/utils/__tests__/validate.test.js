@@ -44,6 +44,37 @@ describe("Utility: validate.js", () => {
   });
 
   describe("Field Validation (validateField)", () => {
+    test("Validates related works ISO association type", () => {
+      const work = {
+        title: { en: "Equivalent record", fr: "Enregistrement équivalent" },
+        authority: "URL",
+        code: "https://example.com/record",
+        association_type: "IsIdenticalTo",
+        association_type_iso: "crossReference",
+      };
+      const withWork = (w) => ({ associated_resources: [w] });
+
+      expect(validateField(withWork(work), "associated_resources")).toBe(true);
+      expect(
+        validateField(
+          withWork({ ...work, association_type_iso: "isComposedOf" }),
+          "associated_resources",
+        ),
+      ).toBe(true);
+      expect(
+        validateField(
+          withWork({ ...work, association_type_iso: "" }),
+          "associated_resources",
+        ),
+      ).toBe(false);
+      expect(
+        validateField(
+          withWork({ ...work, association_type_iso: "IsIdenticalTo" }),
+          "associated_resources",
+        ),
+      ).toBe(false);
+    });
+
     test("Title validation", () => {
       const validRecord = { title: { en: "Title", fr: "Titre" } };
       const invalidRecord = { title: { en: "Title", fr: "" } };

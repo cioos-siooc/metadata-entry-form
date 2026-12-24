@@ -28,14 +28,18 @@ import {
 import validator from "validator";
 import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
-import { associationTypeCode, identifierType } from "../../isoCodeLists";
+import {
+  associationTypeCode,
+  defaultIsoAssociationType,
+  identifierType,
+  isoAssociationTypeCode,
+} from "../../isoCodeLists";
 
 import BilingualTextInput from "./BilingualTextInput";
 import RequiredMark from "./RequiredMark";
 import SelectInput from "./SelectInput";
 import { deepCopy, deepEquals } from "../../utils/misc";
 import { QuestionText, SupplementalText } from "./QuestionStyles";
-import associationTypeToIso from "../../associationTypeMapping";
 
 const validateURL = (url) => !url || validator.isURL(url);
 
@@ -105,8 +109,10 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
   function handleAssociationTypeChange() {
     return (e) => {
       const newValue = [...resources];
-      newValue[activeResource].association_type_iso =
-        associationTypeToIso[e.target.value];
+      // Changing the relation type resets any ISO override to its default
+      newValue[activeResource].association_type_iso = defaultIsoAssociationType(
+        e.target.value,
+      );
       newValue[activeResource].association_type = e.target.value;
       updateResources(newValue);
     };
@@ -416,6 +422,83 @@ const RelatedWorks = ({ updateResources, resources, disabled }) => {
                     fullWidth={false}
                   />
                 </Grid>
+                {resourceStep.association_type && (
+                  <Grid>
+                    <QuestionText>
+                      <I18n>
+                        <En>ISO 19115 association type</En>
+                        <Fr>Type d'association ISO 19115</Fr>
+                      </I18n>
+                      <RequiredMark
+                        passes={
+                          resourceStep.association_type_iso ||
+                          defaultIsoAssociationType(
+                            resourceStep.association_type,
+                          )
+                        }
+                      />
+                      <SupplementalText>
+                        <I18n>
+                          <En>
+                            <p>
+                              The relation is published in the ISO XML as this
+                              code. It defaults from the relation type; change
+                              it only if a more precise ISO code applies (e.g.
+                              'Is composed of' for a collection).
+                            </p>
+                          </En>
+                          <Fr>
+                            <p>
+                              La relation est publiée dans le XML ISO sous ce
+                              code. Il est déduit du type de relation; ne le
+                              modifiez que si un code ISO plus précis s'applique
+                              (p. ex. « Est composé de » pour une collection).
+                            </p>
+                          </Fr>
+                        </I18n>
+                      </SupplementalText>
+                    </QuestionText>
+                    <SelectInput
+                      value={
+                        resourceStep.association_type_iso ||
+                        defaultIsoAssociationType(resourceStep.association_type)
+                      }
+                      onChange={handleResourceChange("association_type_iso")}
+                      options={Object.keys(isoAssociationTypeCode)}
+                      optionLabels={Object.values(isoAssociationTypeCode).map(
+                        ({ title }) => title[language],
+                      )}
+                      optionTooltips={Object.values(isoAssociationTypeCode).map(
+                        ({ text }) => text[language],
+                      )}
+                      disabled={disabled}
+                      label={
+                        <I18n
+                          en="ISO Association Type"
+                          fr="Type d'association ISO"
+                        />
+                      }
+                      fullWidth={false}
+                    />
+                    {(() => {
+                      const isoDefault = defaultIsoAssociationType(
+                        resourceStep.association_type,
+                      );
+                      return resourceStep.association_type_iso &&
+                        isoDefault &&
+                        resourceStep.association_type_iso !== isoDefault ? (
+                        <Typography
+                          variant="caption"
+                          display="block"
+                          data-testid="iso-default-hint"
+                        >
+                          <I18n en="Default: " fr="Par défaut : " />
+                          {isoAssociationTypeCode[isoDefault]?.title[language]}
+                        </Typography>
+                      ) : null;
+                    })()}
+                  </Grid>
+                )}
               </Grid>
             </Paper>
           )}
