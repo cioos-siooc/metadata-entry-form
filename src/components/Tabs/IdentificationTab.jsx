@@ -181,6 +181,7 @@ const IdentificationTab = ({
           onChange={handleUpdateRecord("abstract")}
           disabled={disabled}
           multiline
+          markdown
         />
       </Paper>
       {(!record.resourceType || !isOnlyOther(record.resourceType)) && (

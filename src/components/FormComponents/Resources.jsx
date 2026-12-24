@@ -335,6 +335,8 @@ const Resources = ({ updateResources, resources, disabled }) => {
                     value={resourceStep.description}
                     onChange={handleResourceChange("description")}
                     disabled={disabled}
+                    multiline
+                    markdown
                   />
                 </Grid>
               </Grid>

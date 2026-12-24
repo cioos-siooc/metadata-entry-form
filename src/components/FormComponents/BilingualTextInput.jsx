@@ -6,7 +6,14 @@ import {
   TextField,
   CircularProgress,
   Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
+  Box,
+  Typography,
+  Link,
 } from "@mui/material";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import * as Sentry from "@sentry/react";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Checkbox from "@mui/material/Checkbox";
@@ -17,6 +24,47 @@ import { useParams } from "react-router-dom";
 import { En, Fr, I18n } from "../I18n";
 import { UserContext } from "../../providers/UserProvider";
 import TranslationInfoDialog from "./TranslationInfoDialog";
+
+// Fields rendered as markdown by CKAN (fluent_markdown preset) can be
+// previewed here as they will appear in the catalogue.
+const MarkdownPreview = ({ text, lang }) => (
+  <Box
+    data-testid={`markdown-preview-${lang}`}
+    sx={{
+      border: 1,
+      borderColor: "divider",
+      borderRadius: 1,
+      px: 2,
+      py: 1,
+      minHeight: 56,
+      display: "flex",
+      gap: 2,
+      "& > .markdown-body": { flex: 1, minWidth: 0, overflowWrap: "anywhere" },
+    }}
+  >
+    <Typography color="textSecondary" sx={{ pt: 2 }}>
+      {lang.toUpperCase()}
+    </Typography>
+    <div className="markdown-body">
+      {text ? (
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ node, ...props }) => (
+              <a {...props} target="_blank" rel="noopener noreferrer" />
+            ),
+          }}
+        >
+          {text}
+        </ReactMarkdown>
+      ) : (
+        <Typography color="textSecondary" sx={{ pt: 2 }}>
+          <I18n en="Nothing to preview" fr="Rien à prévisualiser" />
+        </Typography>
+      )}
+    </div>
+  </Box>
+);
 
 // Cohere translate size limit is 5KB
 const MAX_TRANSLATE_SIZE = 5000;
@@ -29,7 +77,9 @@ const BilingualTextInput = ({
   disabled,
   error,
   translationButonDisabled = false,
+  markdown = false,
 }) => {
+  const [preview, setPreview] = useState(false);
   const { translate } = useContext(UserContext);
   const [awaitingTranslation, setAwaitingTranslation] = useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
@@ -111,24 +161,70 @@ const BilingualTextInput = ({
         open={infoDialogOpen}
         onClose={() => setInfoDialogOpen(false)}
       />
+      {markdown && (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 1 }}>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={preview ? "preview" : "write"}
+            onChange={(e, mode) => mode && setPreview(mode === "preview")}
+          >
+            <ToggleButton value="write">
+              <I18n en="Write" fr="Écrire" />
+            </ToggleButton>
+            <ToggleButton value="preview">
+              <I18n en="Preview" fr="Aperçu" />
+            </ToggleButton>
+          </ToggleButtonGroup>
+          <Typography variant="body2" color="textSecondary">
+            <I18n>
+              <En>
+                <Link
+                  href="https://www.markdownguide.org/basic-syntax/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Markdown
+                </Link>{" "}
+                formatting is supported and will be rendered in the catalogue.
+              </En>
+              <Fr>
+                Le formatage{" "}
+                <Link
+                  href="https://www.markdownguide.org/basic-syntax/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Markdown
+                </Link>{" "}
+                est pris en charge et sera affiché dans le catalogue.
+              </Fr>
+            </I18n>
+          </Typography>
+        </Box>
+      )}
       {languages.map((lang, i) => (
         <div key={lang}>
-          <TextField
-            name={lang}
-            fullWidth
-            value={value?.[lang] || ""}
-            onChange={(e) => handleEvent(e)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  {lang.toUpperCase()}
-                </InputAdornment>
-              ),
-            }}
-            multiline={multiline}
-            disabled={disabled}
-            error={Boolean(error)}
-          />
+          {markdown && preview ? (
+            <MarkdownPreview text={value?.[lang]} lang={lang} />
+          ) : (
+            <TextField
+              name={lang}
+              fullWidth
+              value={value?.[lang] || ""}
+              onChange={(e) => handleEvent(e)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    {lang.toUpperCase()}
+                  </InputAdornment>
+                ),
+              }}
+              multiline={multiline}
+              disabled={disabled}
+              error={Boolean(error)}
+            />
+          )}
           {i === 0 && !translationButonDisabled && (
             <span>
               <Tooltip
