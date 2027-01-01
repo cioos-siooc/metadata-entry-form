@@ -14,18 +14,18 @@
   },
   "main": "index.js",
   "dependencies": {
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "cohere-ai": "^8.3.1",
-    "firebase": "^13.2.0",
+    "firebase": "^13.5.1",
     "firebase-admin": "^13.10.0",
-    "firebase-functions": "^7.4.0",
-    "nodemailer": "^10.5.0",
-    "octokit": "^5.0.5"
+    "firebase-functions": "^7.4.1",
+    "nodemailer": "^11.4.1",
+    "octokit": "^5.0.7"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",
-    "acorn": "^8.19.0",
-    "firebase-functions-test": "^3.5.0",
+    "acorn": "^8.19.2",
+    "firebase-functions-test": "^4.0.0",
     "jest": "^30.5.2",
     "protobufjs": "^8.8.1"
   },
